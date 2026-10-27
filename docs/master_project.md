@@ -170,16 +170,16 @@ Recorded values and caveats are in [performance.md](performance.md). In particul
 
 ## Testing and CI
 
-At the Phase 5.1 update, the suite contains **151 tests** across 14 modules:
+At the Phase 5.4.1 validation, the suite contains **158 tests** across 15 modules:
 
 | Test module | Count | Primary coverage |
 |---|---:|---|
 | `test_dataset_adapter.py` | 6 | Exact runtime CSV schema, numeric features, labels, malformed datasets. |
 | `test_decoder.py` | 35 | Decoder plugins, protocol fields, malformed/truncated packets, payload bounds and heuristic findings. |
 | `test_investigation.py` | 5 | Conversation/evidence grouping, packet IDs, timeline, cancellation/retention accounting. |
-| `test_model_loader.py` | 8 | Strict runtime model/schema/count/classes and metadata bounds. |
-| `test_parser_and_config.py` | 20 | Metadata, filters, malformed values, FlowTracker bounds/expiry/self-traffic, model compatibility, config, PacketManager max cap. |
-| `test_pcap_stream.py` | 4 | Batches, cancellation, invalid capture and resource cleanup. |
+| `test_model_loader.py` | 12 | Strict runtime model/schema/count/classes, metadata errors/bounds, malformed fixture, synthetic packet-to-model inference. |
+| `test_parser_and_config.py` | 21 | Metadata, filters, malformed values, FlowTracker bounds/expiry/self-traffic/stress, model compatibility, config, PacketManager max cap. |
+| `test_pcap_stream.py` | 5 | Batches, cancellation, invalid capture, and handle release after success/cancel/error. |
 | `test_product_presentation.py` | 12 | Explanations, display models, empty states, themes/config compatibility. |
 | `test_research.py` | 3 | Dataset summaries, feature importance, report helpers. |
 | `test_unsw_audit.py` | 8 | Training-only split/audit, variants and safeguards. |
@@ -188,26 +188,26 @@ At the Phase 5.1 update, the suite contains **151 tests** across 14 modules:
 | `test_training_safety.py` | 4 | Runtime artifact overwrite refusal/force, output path selection and research separation. |
 | `test_unsw_training.py` | 14 | Training/evaluation metadata, hashes, non-refit behavior, output safeguards and path defaults. |
 | `test_worker_queue.py` | 2 | Backpressure and shutdown termination. |
+| `test_sniffer.py` | 1 | Wait for Scapy capture-loop readiness before allowing an immediate stop. |
 
-The suite has parser and Decoder malformed/truncation tests, PCAP lifecycle tests, queue concurrency tests and extensive UNSW schema/model/evaluation tests. It does not constitute a live capture-driver test or an end-to-end interactive GUI launch test. CI runs on Ubuntu/Python 3.11. Managed Windows hosts may need a writable Scapy cache/temp directory and execution access for Scapy initialization, without changing production code or weakening tests.
+The suite has parser and Decoder malformed/truncation tests, PCAP lifecycle tests, queue concurrency tests and extensive UNSW schema/model/evaluation tests. Phase 5.4.1 validation on Windows/Python 3.14 exercised real localhost Npcap capture through the application pipeline; normal, immediate, repeated, arrival-time and close-while-capturing shutdown; active PCAP cancellation, post-cancel rename and subsequent PCAP loading; PCAP plus AI/FlowTracker close; and investigation-worker close after a 10,000-packet load. A Scapy start-readiness race was fixed and covered by the added regression test. GUI widget flows ran through `main.py`; this was not a visual design review. CI is configured for Ubuntu/Python 3.11; this local environment has no Python 3.11 interpreter, so compatibility with that exact CI runtime remains external/pending. Synthetic tests isolate Scapy’s optional cache and interface discovery, and use an automatically cleaned workspace scratch directory.
 
 ## Security-conscious design and remaining limitations
 
 - Retention, queues, Tracker maps, timestamp history, Decoder preview, HTTP parsing and heuristic scan have explicit bounds.
 - Malformed values are handled in parser/Decoder/analysis boundaries; malformed PCAP descriptor cleanup is explicit.
 - Capture callback is nonblocking. Worker queues bound memory and use drops/backpressure according to stage.
-- Shutdown signals workers and bounds joins, but cannot interrupt an OS read or model call already in progress.
+- Shutdown signals workers and bounds joins. Live capture, PCAP, AI and investigation worker shutdown paths were exercised; an OS read or model call already in progress may run until that call returns.
 - joblib model deserialization is unsafe for untrusted files. Runtime metadata checks do not prove artifact trust or model validity.
 - Runtime ModelLoader now rejects missing/incorrect feature count and metadata/model class disagreement. Runtime training refuses existing outputs absent explicit `--force`; UNSW evaluation derives both default CSV paths from `UNSW_NB15_DIR`.
-- GUI state guards now ignore duplicate capture requests, stop live capture before starting PCAP load, and keep polling while another worker result remains pending. Automated widget/theme/navigation smoke testing remains unverified.
+- GUI state guards ignore duplicate capture requests, stop live capture before starting PCAP load, and keep polling while another worker result remains pending. Real GUI lifecycle and PCAP cancellation flows were exercised; visual review is not included in those checks.
 - No runtime model/data is bundled. Model output has no checked-in production evaluation or calibration evidence.
 - AI/context queue overflow can skip work; bounded endpoint history affects rate/count semantics.
 - GUI Treeviews are not virtualized; large input files are read incrementally but only a small retained window is kept and rendering work occurs on Tk.
 - PCAP investigation cannot access evicted packets. Investigation output is transient, not saved as a case.
 - Packet-level Decoder cannot reconstruct TCP streams or decrypt TLS; SNI is available only if visible in a ClientHello packet.
 - Heuristics are a small pattern scanner, not a signature engine or malware verdict.
-- Windows live startup/capture depends on Scapy/Npcap interface discovery, installation, and permissions; interactive startup was not part of automated tests.
-- Current audit attempted `main.py` with workspace-local temp/cache, but no titled window or traceback appeared within about 10 seconds; it was stopped. The GUI getting through initialization into `create_body()` could not be verified in this environment.
+- Windows live startup/capture depends on Scapy/Npcap interface discovery, installation, and permissions; it is not part of automated tests. Npcap and Scapy interface enumeration were verified on this host with elevated access, and localhost capture succeeded. Python 3.11 CI remains pending an external GitHub Actions run.
 
 No active scanning, packet injection, automated blocking, threat-intelligence feed, alert engine, IOC engine, persistent case store, or complete SOC workflow is present.
 

@@ -26,7 +26,7 @@ class ModelLoader:
     def _load(self):
         if _is_network_path(self.model_path) or _is_network_path(self.metadata_path):
             self.error = "Runtime model and metadata must be trusted local files"
-            log_error("Threat model unavailable: UNC paths are not accepted on Windows")
+            log_error("Threat model unavailable: UNC/network paths are not accepted")
             return
         if not self.model_path.is_file() or not self.metadata_path.is_file():
             self.error = "No trusted local model and metadata found"
@@ -95,8 +95,11 @@ class ModelLoader:
 
 
 def _is_network_path(path):
-    """Reject UNC/network paths before touching serialized model artifacts."""
-    if os.name != "nt":
-        return False
+    """Reject UNC/network-style paths before touching serialized model
+    artifacts. This check is intentionally OS-independent: a
+    ``\\\\server\\share`` style string is never a meaningful local path
+    on POSIX either, so gating the check behind ``os.name == "nt"``
+    only protects Windows hosts and is a silent no-op everywhere else,
+    including the project's own Ubuntu CI runner."""
     value = str(path).replace("/", "\\")
     return value.startswith("\\\\")

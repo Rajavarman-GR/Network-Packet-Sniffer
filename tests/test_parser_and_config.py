@@ -63,6 +63,22 @@ class ParserAndConfigTests(unittest.TestCase):
         self.assertEqual(6000, len(history))
         self.assertEqual(6000, context["source_packet_count"])
 
+    def test_flow_tracker_stress_keeps_unique_sets_flows_and_endpoints_bounded(self):
+        tracker = FlowTracker(max_flows=12, max_endpoints=8, max_unique_values=3)
+        for index in range(500):
+            destination = "10.0.{}.{}".format(index // 256, index % 256)
+            packet = scapy.IP(src="192.0.2.1", dst=destination) / scapy.UDP(
+                sport=10000 + index, dport=20000 + index
+            )
+            tracker.observe(packet, get_packet_metadata(packet), timestamp=1000 + index / 100)
+
+        source = tracker.endpoints["192.0.2.1"]
+        self.assertLessEqual(len(tracker.flows), 12)
+        self.assertLessEqual(len(tracker.endpoints), 8)
+        self.assertLessEqual(len(source["destinations"]), 3)
+        self.assertLessEqual(len(source["destination_ports"]), 3)
+        self.assertLessEqual(len(source["packet_times"]), 6000)
+
     def test_missing_model_is_unavailable(self):
         loader = ModelLoader("missing.joblib", "missing.json")
         detector = ThreatDetector(loader)
@@ -103,7 +119,7 @@ class ParserAndConfigTests(unittest.TestCase):
         self.assertEqual(suspicious["label"], "SUSPICIOUS")
         self.assertEqual(suspicious["risk_score"], 72)
     def test_ipv6_metadata_is_detected(self):
-        packet = scapy.Ether() / scapy.IPv6(src="2001::1", dst="2001::2") / scapy.ICMPv6EchoRequest()
+        packet = scapy.Ether(src="02:00:00:00:00:01", dst="02:00:00:00:00:02") / scapy.IPv6(src="2001::1", dst="2001::2") / scapy.ICMPv6EchoRequest()
 
         metadata = get_packet_metadata(packet)
 

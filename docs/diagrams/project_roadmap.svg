@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1400" height="620" viewBox="0 0 1400 620">
+<defs><linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#0b1220"/><stop offset="1" stop-color="#15243a"/></linearGradient><marker id="arrow" markerWidth="9" markerHeight="9" refX="7" refY="4.5" orient="auto"><path d="M0,0 L9,4.5 L0,9 z" fill="#8ab4f8"/></marker></defs>
+<rect width="100%" height="100%" fill="url(#bg)"/>
+<text x="700.0" y="44" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="27" font-weight="750" fill="#ffffff" text-anchor="middle">Project Roadmap</text>
+<text x="700.0" y="73" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="15" font-weight="400" fill="#a9bfdf" text-anchor="middle">Complete release evidence first; extend forensic depth second</text>
+<rect x="45" y="140" width="255" height="170" rx="18" fill="#274064" stroke="#79a9f6" stroke-width="2"/>
+<text x="172.5" y="167" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="16" font-weight="700" fill="#ffffff" text-anchor="middle">P0 • RELEASE GATE</text>
+<text x="172.5" y="191" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="12.5" font-weight="400" fill="#c7d5e8" text-anchor="middle">Inspect sniffer readiness loop</text>
+<text x="172.5" y="210" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="12.5" font-weight="400" fill="#c7d5e8" text-anchor="middle">Run targeted + full tests</text>
+<text x="172.5" y="229" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="12.5" font-weight="400" fill="#c7d5e8" text-anchor="middle">Commit / push local fixes</text>
+<text x="172.5" y="248" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="12.5" font-weight="400" fill="#c7d5e8" text-anchor="middle">Pass Ubuntu / Python 3.11 CI</text>
+<rect x="355" y="140" width="255" height="170" rx="18" fill="#1e4a4a" stroke="#4dc6b1" stroke-width="2"/>
+<text x="482.5" y="167" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="16" font-weight="700" fill="#ffffff" text-anchor="middle">P1 • TCP REASSEMBLY</text>
+<text x="482.5" y="191" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="12.5" font-weight="400" fill="#c7d5e8" text-anchor="middle">Bounded stream state</text>
+<text x="482.5" y="210" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="12.5" font-weight="400" fill="#c7d5e8" text-anchor="middle">Sequence ordering / gaps</text>
+<text x="482.5" y="229" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="12.5" font-weight="400" fill="#c7d5e8" text-anchor="middle">Retransmission handling</text>
+<text x="482.5" y="248" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="12.5" font-weight="400" fill="#c7d5e8" text-anchor="middle">Timeout + cancellation</text>
+<rect x="665" y="140" width="255" height="170" rx="18" fill="#3a2f56" stroke="#b39af7" stroke-width="2"/>
+<text x="792.5" y="167" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="16" font-weight="700" fill="#ffffff" text-anchor="middle">P2 • STREAM DECODER</text>
+<text x="792.5" y="191" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="12.5" font-weight="400" fill="#c7d5e8" text-anchor="middle">HTTP split across segments</text>
+<text x="792.5" y="210" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="12.5" font-weight="400" fill="#c7d5e8" text-anchor="middle">TLS record/handshake segments</text>
+<text x="792.5" y="229" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="12.5" font-weight="400" fill="#c7d5e8" text-anchor="middle">Preserve no-decryption boundary</text>
+<text x="792.5" y="248" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="12.5" font-weight="400" fill="#c7d5e8" text-anchor="middle">Truncation / gap visibility</text>
+<rect x="975" y="140" width="355" height="170" rx="18" fill="#45331f" stroke="#e8b563" stroke-width="2"/>
+<text x="1152.5" y="167" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="16" font-weight="700" fill="#ffffff" text-anchor="middle">P3 • INVESTIGATION</text>
+<text x="1152.5" y="191" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="12.5" font-weight="400" fill="#c7d5e8" text-anchor="middle">Session and stream evidence</text>
+<text x="1152.5" y="210" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="12.5" font-weight="400" fill="#c7d5e8" text-anchor="middle">Packet-to-flow references</text>
+<text x="1152.5" y="229" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="12.5" font-weight="400" fill="#c7d5e8" text-anchor="middle">Evidence provenance categories</text>
+<text x="1152.5" y="248" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="12.5" font-weight="400" fill="#c7d5e8" text-anchor="middle">Timeline correlation</text>
+<path d="M300,225 L355,225" fill="none" stroke="#8ab4f8" stroke-width="2.5" marker-end="url(#arrow)"/>
+<path d="M610,225 L665,225" fill="none" stroke="#8ab4f8" stroke-width="2.5" marker-end="url(#arrow)"/>
+<path d="M920,225 L975,225" fill="none" stroke="#8ab4f8" stroke-width="2.5" marker-end="url(#arrow)"/>
+<rect x="150" y="390" width="475" height="105" rx="16" fill="#302b20" stroke="#d4a44e" stroke-width="2"/>
+<text x="387.5" y="417" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="16" font-weight="700" fill="#ffffff" text-anchor="middle">P4 • SEPARATE FLOW RESEARCH MODE</text>
+<text x="387.5" y="441" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="12.5" font-weight="400" fill="#c7d5e8" text-anchor="middle">Optional PCAP → flow mapping → UNSW scoring</text>
+<text x="387.5" y="460" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="12.5" font-weight="400" fill="#c7d5e8" text-anchor="middle">Never load 42-predictor model into runtime AI</text>
+<rect x="775" y="390" width="475" height="105" rx="16" fill="#203748" stroke="#5fadd4" stroke-width="2"/>
+<text x="1012.5" y="417" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="16" font-weight="700" fill="#ffffff" text-anchor="middle">P5 • RUNTIME MODEL EVALUATION</text>
+<text x="1012.5" y="441" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="12.5" font-weight="400" fill="#c7d5e8" text-anchor="middle">Dataset provenance • split by flow/session</text>
+<text x="1012.5" y="460" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="12.5" font-weight="400" fill="#c7d5e8" text-anchor="middle">Reproducible 23-feature evaluation + metadata</text>
+<text x="700" y="552" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="15" font-weight="400" fill="#a9bfdf" text-anchor="middle">Suggested sequence, not a claim that future items are implemented</text>
+</svg>

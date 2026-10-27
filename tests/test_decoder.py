@@ -14,10 +14,13 @@ from core.decoder import (
 )
 from core.decoders import DecoderRegistry, ProtocolDecoder
 
+SRC_MAC = "02:00:00:00:00:01"
+DST_MAC = "02:00:00:00:00:02"
+
 
 def _packet(payload=b"", layer=None):
     layer = layer or scapy.TCP(dport=80)
-    packet = scapy.Ether() / scapy.IP() / layer
+    packet = scapy.Ether(src=SRC_MAC, dst=DST_MAC) / scapy.IP() / layer
     return packet / scapy.Raw(load=payload) if payload else packet
 
 
@@ -98,7 +101,7 @@ class DecoderRegistryTests(unittest.TestCase):
 
 class GenericLayerTests(unittest.TestCase):
     def test_ethernet_ipv4_tcp_and_options_are_walked(self):
-        packet = scapy.Ether() / scapy.IP(src="10.0.0.5", ttl=64) / scapy.TCP(options=[("MSS", 1460)]) / scapy.Raw(load=b"x")
+        packet = scapy.Ether(src=SRC_MAC, dst=DST_MAC) / scapy.IP(src="10.0.0.5", ttl=64) / scapy.TCP(options=[("MSS", 1460)]) / scapy.Raw(load=b"x")
         layers = decode_layers(packet)
         self.assertEqual(["Ether", "IP", "TCP", "Raw"], [layer["name"] for layer in layers])
         fields = dict(next(layer for layer in layers if layer["name"] == "IP")["fields"])
@@ -114,7 +117,7 @@ class GenericLayerTests(unittest.TestCase):
         self.assertIn("UDP", names)
 
     def test_arp_and_dns_fields_are_rendered_by_scapy(self):
-        arp = scapy.Ether() / scapy.ARP(op=1, psrc="192.168.1.5", pdst="192.168.1.1")
+        arp = scapy.Ether(src=SRC_MAC, dst=DST_MAC) / scapy.ARP(op=1, hwsrc=SRC_MAC, hwdst=DST_MAC, psrc="192.168.1.5", pdst="192.168.1.1")
         fields = dict(next(layer for layer in decode_layers(arp) if layer["name"] == "ARP")["fields"])
         self.assertIn("who-has", fields["op"])
         dns = _packet(layer=scapy.UDP() / scapy.DNS(rd=1, qd=scapy.DNSQR(qname="example.com")))
@@ -200,7 +203,7 @@ class TLSDecoderTests(unittest.TestCase):
 
 class DNSDecoderTests(unittest.TestCase):
     def test_dns_query_exposes_question_type_and_transaction_id(self):
-        packet = scapy.Ether() / scapy.IP() / scapy.UDP() / scapy.DNS(id=123, rd=1, qd=scapy.DNSQR(qname="example.com", qtype="A"))
+        packet = scapy.Ether(src=SRC_MAC, dst=DST_MAC) / scapy.IP() / scapy.UDP() / scapy.DNS(id=123, rd=1, qd=scapy.DNSQR(qname="example.com", qtype="A"))
         result = decode_application_layer(packet)
         self.assertEqual("DNS", result["protocol"])
         self.assertEqual("query", result["kind"])
@@ -209,18 +212,18 @@ class DNSDecoderTests(unittest.TestCase):
         self.assertEqual("A", result["record_type"])
 
     def test_dns_response_answer_and_nxdomain(self):
-        answer_packet = scapy.Ether() / scapy.IP() / scapy.UDP() / scapy.DNS(
+        answer_packet = scapy.Ether(src=SRC_MAC, dst=DST_MAC) / scapy.IP() / scapy.UDP() / scapy.DNS(
             id=7, qr=1, qd=scapy.DNSQR(qname="example.com"),
             an=scapy.DNSRR(rrname="example.com", type="A", ttl=60, rdata="192.0.2.1"),
         )
         answer = decode_application_layer(answer_packet)
         self.assertEqual("response", answer["kind"])
         self.assertEqual("192.0.2.1", answer["answers"][0]["data"])
-        nx_packet = scapy.Ether() / scapy.IP() / scapy.UDP() / scapy.DNS(qr=1, rcode=3, qd=scapy.DNSQR(qname="missing.example"))
+        nx_packet = scapy.Ether(src=SRC_MAC, dst=DST_MAC) / scapy.IP() / scapy.UDP() / scapy.DNS(qr=1, rcode=3, qd=scapy.DNSQR(qname="missing.example"))
         self.assertTrue(decode_application_layer(nx_packet)["nxdomain"])
 
     def test_malformed_dns_layer_is_safe(self):
-        packet = scapy.Ether() / scapy.IP() / scapy.UDP() / scapy.DNS(qdcount=1, qd=None)
+        packet = scapy.Ether(src=SRC_MAC, dst=DST_MAC) / scapy.IP() / scapy.UDP() / scapy.DNS(qdcount=1, qd=None)
         result = decode_application_layer(packet)
         self.assertEqual("DNS", result["protocol"])
         self.assertEqual([], result["questions"])

@@ -1,0 +1,51 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1400" height="760" viewBox="0 0 1400 760">
+<defs><linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#0b1220"/><stop offset="1" stop-color="#15243a"/></linearGradient><marker id="arrow" markerWidth="9" markerHeight="9" refX="7" refY="4.5" orient="auto"><path d="M0,0 L9,4.5 L0,9 z" fill="#8ab4f8"/></marker></defs>
+<rect width="100%" height="100%" fill="url(#bg)"/>
+<text x="700.0" y="44" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="27" font-weight="750" fill="#ffffff" text-anchor="middle">Two Separate Machine-Learning Paths</text>
+<text x="700.0" y="73" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="15" font-weight="400" fill="#a9bfdf" text-anchor="middle">Different inputs, feature contracts, artifacts, and validation goals</text>
+<rect x="45" y="110" width="625" height="525" rx="20" fill="#14263b" stroke="#4b89dc" stroke-width="2"/>
+<rect x="730" y="110" width="625" height="525" rx="20" fill="#2a241b" stroke="#e5a74e" stroke-width="2"/>
+<text x="357" y="145" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="21" font-weight="750" fill="#92c5ff" text-anchor="middle">LIVE RUNTIME CLASSIFIER</text>
+<text x="1042" y="145" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="21" font-weight="750" fill="#f4ca87" text-anchor="middle">OFFLINE UNSW-NB15 RESEARCH</text>
+<rect x="90" y="180" width="535" height="70" rx="12" fill="#1b334b" stroke="#4b89dc" stroke-width="2"/>
+<text x="357.5" y="207" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="16" font-weight="700" fill="#eef6ff" text-anchor="middle">Packet + parser metadata</text>
+<text x="357.5" y="231" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="12.5" font-weight="400" fill="#bbd6f6" text-anchor="middle">current packet + bounded rolling context</text>
+<rect x="90" y="275" width="535" height="70" rx="12" fill="#1b334b" stroke="#4b89dc" stroke-width="2"/>
+<text x="357.5" y="302" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="16" font-weight="700" fill="#eef6ff" text-anchor="middle">FlowTracker</text>
+<text x="357.5" y="326" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="12.5" font-weight="400" fill="#bbd6f6" text-anchor="middle">bounded counts, rates and unique endpoint context</text>
+<rect x="90" y="370" width="535" height="70" rx="12" fill="#1b334b" stroke="#4b89dc" stroke-width="2"/>
+<text x="357.5" y="397" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="16" font-weight="700" fill="#eef6ff" text-anchor="middle">FeatureExtractor</text>
+<text x="357.5" y="421" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="12.5" font-weight="400" fill="#bbd6f6" text-anchor="middle">canonical ordered 23-feature vector • schema 1.0</text>
+<rect x="90" y="465" width="535" height="70" rx="12" fill="#1b334b" stroke="#4b89dc" stroke-width="2"/>
+<text x="357.5" y="492" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="16" font-weight="700" fill="#eef6ff" text-anchor="middle">ModelLoader → ThreatDetector</text>
+<text x="357.5" y="516" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="12.5" font-weight="400" fill="#bbd6f6" text-anchor="middle">optional trusted local sklearn pipeline</text>
+<rect x="90" y="560" width="535" height="55" rx="12" fill="#1b334b" stroke="#4b89dc" stroke-width="2"/>
+<text x="357.5" y="587" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="16" font-weight="700" fill="#eef6ff" text-anchor="middle">GUI result</text>
+<text x="357.5" y="611" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="12.5" font-weight="400" fill="#bbd6f6" text-anchor="middle">label • optional confidence • display risk score</text>
+<rect x="775" y="180" width="535" height="70" rx="12" fill="#3a2c1c" stroke="#d99b3d" stroke-width="2"/>
+<text x="1042.5" y="207" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="16" font-weight="700" fill="#fff0cc" text-anchor="middle">Local UNSW-NB15 train/test CSVs</text>
+<text x="1042.5" y="231" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="12.5" font-weight="400" fill="#f1d6aa" text-anchor="middle">dataset supplied separately; not committed</text>
+<rect x="775" y="275" width="535" height="70" rx="12" fill="#3a2c1c" stroke="#d99b3d" stroke-width="2"/>
+<text x="1042.5" y="302" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="16" font-weight="700" fill="#fff0cc" text-anchor="middle">Schema validation / preparation</text>
+<text x="1042.5" y="326" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="12.5" font-weight="400" fill="#f1d6aa" text-anchor="middle">42 predictors • 39 numeric + 3 categorical</text>
+<rect x="775" y="370" width="535" height="70" rx="12" fill="#3a2c1c" stroke="#d99b3d" stroke-width="2"/>
+<text x="1042.5" y="397" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="16" font-weight="700" fill="#fff0cc" text-anchor="middle">Offline training</text>
+<text x="1042.5" y="421" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="12.5" font-weight="400" fill="#f1d6aa" text-anchor="middle">preprocessing + Random Forest; target-specific run</text>
+<rect x="775" y="465" width="535" height="70" rx="12" fill="#3a2c1c" stroke="#d99b3d" stroke-width="2"/>
+<text x="1042.5" y="492" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="16" font-weight="700" fill="#fff0cc" text-anchor="middle">Held-out evaluation / audit</text>
+<text x="1042.5" y="516" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="12.5" font-weight="400" fill="#f1d6aa" text-anchor="middle">metrics and provenance metadata</text>
+<rect x="775" y="560" width="535" height="55" rx="12" fill="#3a2c1c" stroke="#d99b3d" stroke-width="2"/>
+<text x="1042.5" y="587" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="16" font-weight="700" fill="#fff0cc" text-anchor="middle">Research artifacts / reports</text>
+<text x="1042.5" y="611" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="12.5" font-weight="400" fill="#f1d6aa" text-anchor="middle">offline CLI workflow only</text>
+<path d="M357,250 L357,275" fill="none" stroke="#8ab4f8" stroke-width="2.5" marker-end="url(#arrow)"/>
+<path d="M1042,250 L1042,275" fill="none" stroke="#e5a74e" stroke-width="2.5" marker-end="url(#arrow)"/>
+<path d="M357,345 L357,370" fill="none" stroke="#8ab4f8" stroke-width="2.5" marker-end="url(#arrow)"/>
+<path d="M1042,345 L1042,370" fill="none" stroke="#e5a74e" stroke-width="2.5" marker-end="url(#arrow)"/>
+<path d="M357,440 L357,465" fill="none" stroke="#8ab4f8" stroke-width="2.5" marker-end="url(#arrow)"/>
+<path d="M1042,440 L1042,465" fill="none" stroke="#e5a74e" stroke-width="2.5" marker-end="url(#arrow)"/>
+<path d="M357,535 L357,560" fill="none" stroke="#8ab4f8" stroke-width="2.5" marker-end="url(#arrow)"/>
+<path d="M1042,535 L1042,560" fill="none" stroke="#e5a74e" stroke-width="2.5" marker-end="url(#arrow)"/>
+<path d="M682,160 L718,160" stroke="#ff8888" stroke-width="4" stroke-dasharray="5 5"/>
+<text x="700" y="681" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="18" font-weight="750" fill="#ff9d9d" text-anchor="middle">DO NOT CONNECT THESE ARTIFACTS</text>
+<text x="700" y="711" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="14" font-weight="400" fill="#d8e2f1" text-anchor="middle">Runtime expects 23 packet/context features; UNSW model expects 42 flow predictors.</text>
+</svg>

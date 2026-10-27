@@ -6,6 +6,9 @@ from scapy.all import DNS, DNSQR, Ether, IP, Raw, TCP, UDP
 from core.analysis import analyze_packet
 from core.investigation import InvestigationEngine
 
+SRC_MAC = "02:00:00:00:00:01"
+DST_MAC = "02:00:00:00:00:02"
+
 
 class UnifiedAnalysisTests(unittest.TestCase):
     def test_packet_analysis_keeps_decoder_observations_separate_from_ai(self):
@@ -34,9 +37,9 @@ class UnifiedAnalysisTests(unittest.TestCase):
 
 class InvestigationEngineTests(unittest.TestCase):
     def test_bidirectional_conversation_and_evidence_references(self):
-        request = Ether() / IP(src="192.0.2.1", dst="192.0.2.53") / UDP(sport=53000, dport=53) / DNS(
+        request = Ether(src=SRC_MAC, dst=DST_MAC) / IP(src="192.0.2.1", dst="192.0.2.53") / UDP(sport=53000, dport=53) / DNS(
             rd=1, qd=DNSQR(qname="example.test", qtype="A"))
-        response = Ether() / IP(src="192.0.2.53", dst="192.0.2.1") / UDP(sport=53, dport=53000) / DNS(
+        response = Ether(src=DST_MAC, dst=SRC_MAC) / IP(src="192.0.2.53", dst="192.0.2.1") / UDP(sport=53, dport=53000) / DNS(
             qr=1, qd=DNSQR(qname="example.test", qtype="A"))
         request.time, response.time = 20, 22
         result = InvestigationEngine().analyze([

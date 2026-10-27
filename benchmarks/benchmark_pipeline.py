@@ -12,6 +12,11 @@ import tracemalloc
 import uuid
 from pathlib import Path
 
+import scapy.main
+
+# This benchmark creates synthetic offline packets and does not need Scapy's
+# per-user service cache or host networking state.
+scapy.main.SCAPY_CACHE_FOLDER = None
 import scapy.config
 
 # Benchmarks use only synthetic offline packets; avoid Npcap interface discovery.
