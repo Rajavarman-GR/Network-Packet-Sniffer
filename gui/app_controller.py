@@ -7,6 +7,7 @@ application controller. Callback names remain compatible with the original UI.
 """
 
 import queue
+import uuid
 import threading
 import time
 import tkinter as tk
@@ -43,7 +44,7 @@ class AppControllerMixin:
         self._set_operation_state("analyzing", "retained packet window")
         self._investigation_thread = threading.Thread(
             target=self._investigation_worker,
-            args=(records, generation, self.investigation_cancel_event), daemon=True)
+            args=(records, generation, self.investigation_cancel_event, self.capture_source_id), daemon=True)
         self._investigation_thread.start()
         self._schedule_io_poll()
 
@@ -52,9 +53,9 @@ class AppControllerMixin:
             self.pcap_cancel_event.set()
             self._set_operation_state("loading", "cancelling after current batch")
 
-    def _investigation_worker(self, records, generation, cancel_event):
+    def _investigation_worker(self, records, generation, cancel_event, source_id):
         try:
-            result = self.investigation_engine.analyze(records, cancel_event=cancel_event)
+            result = self.investigation_engine.analyze(records, cancel_event=cancel_event, source_id=source_id)
             self._post_io_result(("investigation", generation, result, None))
         except Exception as exc:
             self._post_io_result(("investigation", generation, None, exc))
@@ -433,6 +434,7 @@ class AppControllerMixin:
         self._schedule_io_poll_if_busy()
 
     def new_capture(self):
+        self.capture_source_id = uuid.uuid4().hex
         self.stop_capture()
         while not self.packet_queue.empty():
             try:

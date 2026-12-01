@@ -20,7 +20,7 @@ EMPTY_STATES = {
 
 def investigation_groups(data):
     """Return grouped evidence rows while preserving packet IDs and source type."""
-    keys = ("DNS", "HTTP", "TLS", "AI Findings", "Security Findings", "Timeline")
+    keys = ("DNS", "HTTP", "TLS", "TCP Streams", "AI Findings", "Security Findings", "Timeline")
     groups = {key: [] for key in keys}
     if not isinstance(data, dict):
         return groups
@@ -71,6 +71,17 @@ def investigation_groups(data):
         if isinstance(event, dict):
             item = {"packet_id": event.get("packet_id")}
             groups["Timeline"].append(row(item, str(event.get("event_type", "Event")).replace("_", " ").title(), event.get("description")))
+    for stream in data.get('streams', ()):
+        pid = next(iter(stream.get('packet_ids', ())), None)
+        groups['TCP Streams'].append(row({'packet_id': pid}, 'TCP stream',
+            '{} | {} | gaps: {} | packets: {}'.format(stream['stream_id'],
+                ', '.join(stream['properties']), stream['gaps'], stream['packet_ids'][:20])))
+    for item in data.get('stream_observations', ()):
+        protocol = item.get('protocol')
+        if protocol in ('HTTP', 'TLS'):
+            detail = '{} | {} | {}'.format(item.get('host') or item.get('server_name') or item.get('handshake_type') or '',
+                item.get('stream_id'), ', '.join(item.get('properties', ())))
+            groups[protocol].append(row(item, protocol + ' stream observation', detail))
     for group in keys:
         groups[group].sort(key=lambda evidence: evidence[0])
     return groups

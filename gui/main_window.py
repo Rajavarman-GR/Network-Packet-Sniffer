@@ -1,4 +1,5 @@
 import queue
+import uuid
 import threading
 import time
 import tkinter as tk
@@ -58,6 +59,7 @@ class PacketSnifferApp(MenuMixin, ToolbarMixin, PacketTableMixin, DetailsPanelMi
 
     def __init__(self, root):
         self.root = root
+        self.capture_source_id = uuid.uuid4().hex
         self.config = load_config()
         self.sniffer = PacketSniffer()
         self.threat_detector = ThreatDetector()

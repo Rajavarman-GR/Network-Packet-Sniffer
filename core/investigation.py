@@ -5,6 +5,8 @@ from datetime import datetime, timezone
 import math
 
 from core.analysis import analyze_packet
+from core.reassembly import StreamManager
+from core.evidence import correlate
 
 
 def _time_value(packet, metadata):
@@ -30,19 +32,26 @@ def _packet_length(packet, metadata):
 class InvestigationEngine:
     """Build conversations, top talkers, protocol evidence, and a timeline."""
 
-    def __init__(self, max_records=10000):
+    def __init__(self, max_records=10000, reassembly_limits=None):
         self.max_records = max(1, int(max_records))
+        self.reassembly_limits = reassembly_limits
 
-    def analyze(self, records, cancel_event=None):
+    def analyze(self, records, cancel_event=None, source_id='retained-window'):
+        input_count = len(records) if hasattr(records, '__len__') else None
         records = deque(records or (), maxlen=self.max_records)
+        manager = StreamManager(self.reassembly_limits, source_id)
+        cancelled = False
         flows, talkers = {}, defaultdict(lambda: {"packet_count": 0, "byte_count": 0})
         dns, http, tls, findings, timeline, analyses = [], [], [], [], [], []
         total_bytes = 0
         for index, record in enumerate(records):
             if cancel_event is not None and cancel_event.is_set():
+                cancelled = True
                 break
             packet = record.get("packet")
-            packet_id = record.get("id", index + 1)
+            packet_id = record.get("id")
+            if packet_id is None:
+                raise ValueError('Investigation requires source packet IDs')
             metadata = dict(record)
             ai_result = record.get("ai_result")
             analysis = analyze_packet(packet, packet_id, metadata, ai_result)
@@ -53,6 +62,7 @@ class InvestigationEngine:
             length = _packet_length(packet, metadata)
             total_bytes += length
             ts = _time_value(packet, metadata)
+            manager.add(packet, packet_id, timestamp=ts)
             if src:
                 talkers[src]["packet_count"] += 1
                 talkers[src]["byte_count"] += length
@@ -110,10 +120,13 @@ class InvestigationEngine:
         for flow in flows.values():
             flow["duration"] = max(0.0, flow["last_timestamp"] - flow["first_timestamp"])
         timeline.sort(key=lambda event: (event["timestamp"], _packet_id_order(event["packet_id"]), event["event_type"], event["description"]))
-        return {"analyses": analyses, "flows": sorted(flows.values(), key=lambda f: (f["protocol"], f["source"], f["destination"], f["source_port"], f["destination_port"])),
+        result = {"analyses": analyses, "flows": sorted(flows.values(), key=lambda f: (f["protocol"], f["source"], f["destination"], f["source_port"], f["destination_port"])),
             "top_talkers": [{"source": host, **values} for host, values in sorted(talkers.items(), key=lambda x: (-x[1]["byte_count"], x[0]))],
             "dns": dns, "http": http, "tls": tls, "findings": findings, "timeline": timeline,
             "packet_count": len(analyses), "total_bytes": total_bytes}
+        correlate(result, manager, source_id, cancelled, max(0, (input_count or len(records)) - len(records)))
+        result['timeline'].sort(key=lambda event: (event['timestamp'], _packet_id_order(event['packet_id']), event['event_type']))
+        return result
 
 
 def _event(timestamp, event_type, packet_id, description, context):

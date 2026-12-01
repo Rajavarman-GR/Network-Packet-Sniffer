@@ -55,6 +55,8 @@ class InvestigationViewMixin:
         controls = tk.Frame(self.investigation_view, bg=PANEL_BG)
         controls.pack(fill="x", padx=10, pady=8)
         tk.Button(controls, text="Analyze retained packets", command=self.analyze_retained_packets).pack(side="left")
+        tk.Button(controls, text="Export summary", command=self.export_investigation_summary).pack(side="left", padx=8)
+        tk.Button(controls, text="Cancel analysis", command=lambda: self.investigation_cancel_event.set()).pack(side="left")
         self.cancel_pcap_button = tk.Button(controls, text="Cancel PCAP load", command=self.cancel_pcap_load, state="disabled")
         self.cancel_pcap_button.pack(side="left", padx=(8, 0))
         tk.Label(controls, text="Analysis uses bounded retained packets; select a row and double-click to open its packet.",
@@ -68,7 +70,7 @@ class InvestigationViewMixin:
         self.evidence_tables = {}
         self.evidence_packet_ids = {}
         self.evidence_empty_labels = {}
-        for group in ("DNS", "HTTP", "TLS", "AI Findings", "Security Findings", "Timeline"):
+        for group in ("DNS", "HTTP", "TLS", "TCP Streams", "AI Findings", "Security Findings", "Timeline"):
             frame = tk.Frame(self.evidence_notebook, bg=PANEL_BG)
             self.evidence_notebook.add(frame, text=group)
             empty_key = "timeline" if group == "Timeline" else group.casefold().split()[0]
@@ -164,6 +166,25 @@ class InvestigationViewMixin:
             "\n".join("{}: {}".format("AI" if item["source_type"] == "ai" else "Heuristic", item.get("details", {}).get("label") or item.get("details", {}).get("message", "Observation")) for item in data["findings"][-5:]) or "No findings in this retained analysis.")
         self._refresh_statistics_report()
         self._update_overview()
+        limitations = data.get('limitations', {})
+        self.investigation_summary.config(text=self.investigation_summary.cget('text') +
+            ' · {} streams · AI absent: {} · Cancelled: {} · Discarded lifetimes: {}'.format(
+                len(data.get('streams', ())), limitations.get('missing_ai_results', 0),
+                limitations.get('cancelled', False), limitations.get('discarded_connections', 0)))
+
+    def export_investigation_summary(self):
+        from tkinter import filedialog, messagebox
+        from core.investigation_export import export_investigation
+        if not self.investigation_data:
+            messagebox.showinfo('Export summary', 'Analyze retained packets first.')
+            return
+        path = filedialog.asksaveasfilename(defaultextension='.json', filetypes=[('JSON summary', '*.json')])
+        if path:
+            try:
+                export_investigation(self.investigation_data, path)
+                self.status.config(text='Investigation summary exported; sensitive payload fields omitted.')
+            except (OSError, ValueError) as exc:
+                messagebox.showerror('Export summary', str(exc))
 
     def _jump_from_grouped_evidence(self, event=None):
         table = event.widget if event is not None else self.evidence_tables.get(self.evidence_notebook.tab(self.evidence_notebook.select(), "text"))
