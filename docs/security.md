@@ -1,5 +1,11 @@
 # Application Security Review
 
+> Current baseline (2 December 2026): public commit d7fa9c6 and Actions run
+> 40542043082 independently verified successful. All 158 baseline tests passed
+> locally on Python 3.14.4. See [baseline validation](baseline_validation.md).
+> Earlier dated measurements and reports below are historical.
+
+
 This is a source-based application security review and regression pass, not a
 formal penetration test. The application is passive: it captures or reads
 traffic and does not inject packets, scan hosts, or block traffic.

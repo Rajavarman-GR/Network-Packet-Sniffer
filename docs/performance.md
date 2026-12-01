@@ -1,5 +1,11 @@
 # Performance baseline
 
+> Current baseline (2 December 2026): public commit d7fa9c6 and Actions run
+> 40542043082 independently verified successful. All 158 baseline tests passed
+> locally on Python 3.14.4. See [baseline validation](baseline_validation.md).
+> Earlier dated measurements and reports below are historical.
+
+
 Run the offline synthetic benchmark from the repository root:
 
 ```powershell

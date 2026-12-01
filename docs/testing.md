@@ -1,5 +1,11 @@
 # Testing and Validation
 
+> Current baseline (2 December 2026): public commit d7fa9c6 and Actions run
+> 40542043082 independently verified successful. All 158 baseline tests passed
+> locally on Python 3.14.4. See [baseline validation](baseline_validation.md).
+> Earlier dated measurements and reports below are historical.
+
+
 The repository contains **158 tests** in 15 `unittest` modules. Most tests use synthetic Scapy packets/PCAPs and temporary fixtures; they do not require live traffic or the UNSW dataset/model artifacts. Run them with `python -m unittest discover -s tests -t . -v`; limiting discovery to the test package avoids importing unrelated application packages as candidate test packages, while `-t .` loads the `tests` package's offline environment setup. The test package configures Scapy for synthetic offline traffic and places temporary fixtures in an automatically cleaned repository-local scratch directory.
 
 | Module | Tests | Coverage |
