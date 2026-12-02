@@ -11,6 +11,7 @@ from tkinter import ttk, filedialog, messagebox
 import scapy.all as scapy
 from core.decoder import decode_packet
 from core.explanations import explain_protocol
+from core.packet_intelligence import interpret_packet
 from gui.presentation import EMPTY_STATES, dashboard_model, decoder_view_model, investigation_groups, operation_label
 from core.parser import get_packet_metadata, get_payload_preview, matches_display_filter, packet_length
 from utils.logger import log_error, log_warning
@@ -40,13 +41,20 @@ class DetailsPanelMixin:
 
         tk.Button(
             title_row,
-            text="Decode Packet",
+            text="Technical Fields",
             command=self.open_packet_decoder,
             bg=PRIMARY,
             fg="white",
             relief="flat",
             font=(FONT_FAMILY, SIZES["font_small"]),
         ).pack(side="right")
+
+        tk.Label(title_row, text="Explanation", bg=PANEL_BG, fg="white").pack(side="right", padx=8)
+        self.explanation_mode = ttk.Combobox(title_row, values=("Beginner", "Analyst", "Technical"),
+                                             state="readonly", width=10)
+        self.explanation_mode.set("Beginner")
+        self.explanation_mode.pack(side="right")
+        self.explanation_mode.bind("<<ComboboxSelected>>", self.show_packet_details)
 
         details_frame = tk.Frame(self.right_panel, bg=PANEL_BG)
         details_frame.pack(fill="both", expand=True, padx=15)
@@ -74,80 +82,22 @@ class DetailsPanelMixin:
             return
         packet = row["packet"]
 
+        try:
+            decoded = decode_packet(packet)
+        except Exception as exc:
+            log_error("Packet decode failed: {}".format(type(exc).__name__))
+            decoded = {}
+        intelligence = interpret_packet(row, decoded, self.explanation_mode.get())
+        sections = ["WHAT IS THIS PACKET?", intelligence["summary"], "", "OBSERVED FACTS",
+                    *intelligence["facts"], "", "SECURITY CONTEXT", *intelligence["security"],
+                    "", "INSPECT NEXT", intelligence["guidance"]]
+        if self.explanation_mode.get() == "Technical":
+            sections.extend(("", "TECHNICAL FIELDS", str(decoded.get("layers", []))))
+        self.packet_details.configure(state="normal")
         self.packet_details.delete("1.0", "end")
-        details = [f"===== Packet #{row['id']} Summary ====="]
-        ai_result = row.get("ai_result")
-        ai_label = self._ai_label(row)
-        details.extend([
-            "===== AI ANALYSIS =====",
-            f"Prediction: {ai_label}",
-            f"Confidence: {self._format_confidence(ai_result.get('confidence') if ai_result else None)}",
-            f"Risk Score: {self._format_value(ai_result.get('risk_score') if ai_result else None)}",
-            f"Model: {(ai_result or {}).get('model_version') or ('Pending' if ai_result is None else 'No compatible model loaded.')}",
-            "",
-        ])
-        details.append(f"Protocol : {row['protocol']}")
-        details.append(f"Source : {row['src']}")
-        details.append(f"Destination : {row['dst']}")
-        details.append(f"Source Port : {row['sport']}")
-        details.append(f"Destination Port : {row['dport']}")
-        details.append(f"Length : {row['length']}")
-        details.append(f"Timestamp : {row['timestamp']}\n")
-
-        if packet.haslayer(scapy.Ether):
-            eth = packet[scapy.Ether]
-            details.extend(["===== Ethernet =====", f"Source MAC : {eth.src}", f"Destination MAC : {eth.dst}", ""])
-
-        if packet.haslayer(scapy.IP):
-            ip = packet[scapy.IP]
-            details.extend(["===== IPv4 =====", f"Source IP : {ip.src}", f"Destination IP : {ip.dst}", f"TTL : {ip.ttl}", f"Protocol : {ip.proto}", f"Length : {ip.len}", ""])
-        elif packet.haslayer(scapy.IPv6):
-            ip = packet[scapy.IPv6]
-            details.extend(["===== IPv6 =====", f"Source IP : {ip.src}", f"Destination IP : {ip.dst}", f"Hop Limit : {ip.hlim}", f"Length : {ip.plen}", ""])
-
-        if packet.haslayer(scapy.TCP):
-            tcp = packet[scapy.TCP]
-            details.extend(["===== TCP =====", f"Source Port : {tcp.sport}", f"Destination Port : {tcp.dport}", f"Flags : {tcp.flags}", f"Sequence : {tcp.seq}", f"Acknowledgement : {tcp.ack}", ""])
-        elif packet.haslayer(scapy.UDP):
-            udp = packet[scapy.UDP]
-            details.extend(["===== UDP =====", f"Source Port : {udp.sport}", f"Destination Port : {udp.dport}", ""])
-        elif packet.haslayer(scapy.ICMP):
-            icmp = packet[scapy.ICMP]
-            details.extend(["===== ICMP =====", f"Type : {icmp.type}", f"Code : {icmp.code}", ""])
-        elif packet.haslayer(scapy.ICMPv6EchoRequest) or packet.haslayer(scapy.ICMPv6EchoReply):
-            details.extend(["===== ICMPv6 =====", "ICMPv6 message detected.", ""])
-
-        payload = get_payload_preview(packet)
-        if payload["present"]:
-            details.extend(["===== Payload ====="])
-            if payload["printable"]:
-                details.extend(["ASCII / Text Payload", payload["text"]])
-            else:
-                details.append("Binary payload detected. Showing hexadecimal representation.")
-            if payload["truncated"]:
-                details.append("[Payload truncated to first 4096 bytes]")
-            details.extend(["", "===== Hex =====", payload["hex"], ""])
-
-        details.extend(["===== Packet Hex Dump =====", ""])
-        original = getattr(packet, "original", None)
-        if isinstance(original, (bytes, bytearray, memoryview)):
-            packet_preview = bytes(original[:4096])
-            packet_truncated = len(original) > 4096
-        elif packet_length(packet) <= 4096:
-            packet_preview = bytes(packet)
-            packet_truncated = False
-        else:
-            packet_preview = None
-            packet_truncated = True
-        if packet_preview is None:
-            details.append("[Packet hex omitted because the original bytes were unavailable for this large packet]")
-        else:
-            hexdump_output = scapy.hexdump(packet_preview, dump=True)
-            details.append(hexdump_output if hexdump_output is not None else "")
-        if packet_truncated:
-            details.append("[Packet hex limited to the first 4096 bytes]")
-
-        self.packet_details.insert("end", "\n".join(details))
+        self.packet_details.insert("end", "\n".join(sections))
+        self.packet_details.configure(state="disabled")
+        return
 
     @staticmethod
     def _format_confidence(value):
