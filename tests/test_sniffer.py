@@ -42,6 +42,74 @@ class _DelayedAsyncSniffer:
 
 
 class PacketSnifferLifecycleTests(unittest.TestCase):
+    def test_constructor_failure_does_not_leave_starting_state(self):
+        sniffer = PacketSniffer()
+        with patch("core.sniffer.scapy.AsyncSniffer", side_effect=OSError("capture device missing")):
+            with self.assertRaisesRegex(OSError, "capture device missing"):
+                sniffer.start("missing", lambda packet: None)
+        self.assertFalse(sniffer.starting)
+        self.assertFalse(sniffer.running)
+
+    def test_stop_during_startup_prevents_duplicate_and_allows_restart(self):
+        class LateReady(_DelayedAsyncSniffer):
+            def __init__(self, **kwargs):
+                super().__init__(**kwargs)
+                self.started_callback = kwargs["started_callback"]
+
+            def start(self):
+                def run():
+                    self.running = True
+                    self.started.set()
+                    self.ready_gate.wait(2)
+                    self.continue_sniff = True
+                    self.started_callback()
+                    self.stopped.wait(2)
+                    self.running = False
+                self.thread = threading.Thread(target=run, daemon=True)
+                self.thread.start()
+
+            def stop(self, join=True):
+                self.stopped.set()
+                if join:
+                    self.thread.join(1)
+
+        sniffer = PacketSniffer(readiness_timeout=1)
+        results = []
+        with patch("core.sniffer.scapy.AsyncSniffer", LateReady):
+            caller = threading.Thread(target=lambda: results.append(sniffer.start("test", lambda packet: None)))
+            caller.start()
+            fake = LateReady.instance
+            deadline = time.monotonic() + 1
+            while fake is None and time.monotonic() < deadline:
+                time.sleep(.001)
+                fake = LateReady.instance
+            self.assertIsNotNone(fake)
+            self.assertTrue(fake.started.wait(1))
+            self.assertFalse(sniffer.start("test", lambda packet: None))
+            sniffer.stop()
+            caller.join(1)
+            self.assertEqual(results, [False])
+            self.assertTrue(sniffer.worker_alive)
+            fake.ready_gate.set()
+            fake.thread.join(1)
+            self.assertFalse(fake.thread.is_alive())
+            self.assertFalse(sniffer.worker_alive)
+            self.assertFalse(sniffer.running)
+            next_results = []
+            retry = threading.Thread(target=lambda: next_results.append(sniffer.start("test", lambda packet: None)))
+            retry.start()
+            deadline = time.monotonic() + 1
+            while LateReady.instance is fake and time.monotonic() < deadline:
+                time.sleep(.001)
+            replacement = LateReady.instance
+            self.assertIsNot(replacement, fake)
+            replacement.ready_gate.set()
+            retry.join(1)
+            self.assertEqual(next_results, [True])
+            sniffer.stop()
+            replacement.thread.join(1)
+            self.assertFalse(replacement.thread.is_alive())
+
     def test_timed_out_start_is_stopped_when_capture_becomes_ready(self):
         class LateReady(_DelayedAsyncSniffer):
             def __init__(self, **kwargs):

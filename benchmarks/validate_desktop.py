@@ -7,6 +7,7 @@ import json
 from pathlib import Path
 import tempfile
 import time
+import threading
 import tkinter as tk
 from unittest.mock import patch
 
@@ -143,6 +144,62 @@ def main():
             assert not app.ai_thread.is_alive()
             assert not failures,failures
             results.append('Trusted temporary 23-feature classifier through real AI queues; close with AI work pending')
+        finally:
+            if not app._closing:app.on_closing()
+        class DelayedCapture:
+            instance = None
+            def __init__(self, **kwargs):
+                self.ready = threading.Event()
+                self.stopped = threading.Event()
+                self.exception = None
+                self.continue_sniff = False
+                self.running = False
+                self.started_callback = kwargs['started_callback']
+                self.thread = None
+                type(self).instance = self
+            def start(self):
+                def run():
+                    self.running = True
+                    self.ready.wait(2)
+                    self.continue_sniff = True
+                    self.started_callback()
+                    self.stopped.wait(2)
+                    self.running = False
+                self.thread = threading.Thread(target=run, daemon=True)
+                self.thread.start()
+            def stop(self, join=True):
+                self.stopped.set()
+                if join and self.thread is not threading.current_thread():self.thread.join(1)
+        root=tk.Tk();root.withdraw()
+        root.report_callback_exception=lambda *error:failures.append(str(error))
+        app=PacketSnifferApp(root)
+        try:
+            with patch('gui.app_controller.validate_interface',return_value=True), \
+                 patch('gui.app_controller.resolve_scapy_interface',side_effect=lambda value:value), \
+                 patch('core.sniffer.scapy.AsyncSniffer',DelayedCapture):
+                app.interface_var.set('fixture-interface')
+                app.start_capture()
+                assert app.capture_start_pending and app.stop_button.cget('state')=='normal'
+                capture=DelayedCapture.instance
+                app.stop_capture()
+                capture.ready.set()
+                pump(root,lambda:not app.capture_start_pending)
+                capture.thread.join(1)
+                assert not capture.thread.is_alive() and not app.sniffer.running
+                with patch('core.sniffer.scapy.AsyncSniffer',side_effect=PermissionError('Access denied')):
+                    app.start_capture()
+                    pump(root,lambda:not app.capture_start_pending)
+                    dialogs=[child for child in root.winfo_children() if isinstance(child,tk.Toplevel)]
+                    assert dialogs and dialogs[-1].title()=='Capture permission denied'
+                    for dialog in dialogs:dialog.destroy()
+                app.start_capture()
+                closing_capture=DelayedCapture.instance
+                app.on_closing()
+                closing_capture.ready.set()
+                closing_capture.thread.join(1)
+                assert not closing_capture.thread.is_alive()
+            assert not failures,failures
+            results.append('Tk capture startup remains responsive; stop, permission failure, retry, and close clean up workers')
         finally:
             if not app._closing:app.on_closing()
     print(json.dumps({'passed':results,'callback_errors':failures},indent=2))
