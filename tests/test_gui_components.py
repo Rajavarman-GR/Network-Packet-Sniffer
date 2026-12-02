@@ -2,7 +2,7 @@
 import queue
 import threading
 import unittest
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
 from core.packet_manager import PacketManager
 from gui.main_window import PacketSnifferApp
@@ -46,6 +46,46 @@ class ComponentTests(unittest.TestCase):
         app.shutdown_event.set()
         app.packet_callback(packet)
         self.assertTrue(app.packet_queue.empty())
+
+    def test_processing_reuses_parsed_length_for_counters(self):
+        app = self.host()
+        app.packet_count = app.total_packet_bytes = app.bandwidth_bytes = 0
+        app.config = {"timestamp_format": "%H:%M:%S"}
+        app.ai_thread = None
+        app._append_packet_row = MagicMock()
+        with patch("gui.app_controller.get_packet_metadata", return_value={"length": 73}) as parse, \
+             patch("gui.app_controller.packet_length") as length:
+            app._process_packet(object(), is_live=True)
+        parse.assert_called_once()
+        length.assert_not_called()
+        self.assertEqual((1, 73, 73), (app.packet_count, app.total_packet_bytes, app.bandwidth_bytes))
+
+    def test_processing_parse_failure_preserves_wire_length(self):
+        app = self.host()
+        app.packet_count = app.total_packet_bytes = app.bandwidth_bytes = 0
+        app.config = {}
+        app.ai_thread = None
+        app._append_packet_row = MagicMock()
+        with patch("gui.app_controller.get_packet_metadata", side_effect=[ValueError("bad"), {"length": 0}]), \
+             patch("gui.app_controller.packet_length", return_value=42):
+            app._process_packet(object(), is_live=True)
+        self.assertEqual((1, 42, 42), (app.packet_count, app.total_packet_bytes, app.bandwidth_bytes))
+        self.assertEqual(42, app._append_packet_row.call_args.args[1]["length"])
+
+    def test_pcap_batches_collect_only_at_bounded_intervals(self):
+        app = self.host()
+        app.io_queue = queue.Queue()
+        app.packet_count = 1020
+        app._schedule_io_poll = MagicMock()
+        app._set_operation_state = MagicMock()
+        app._process_packet = MagicMock(side_effect=lambda *args, **kwargs: setattr(app, "packet_count", app.packet_count + 1))
+        with patch("gui.app_controller.gc.collect") as collect:
+            app.io_queue.put(("load_batch", "capture.pcap", [object()] * 3, None))
+            app._poll_io_results()
+            collect.assert_not_called()
+            app.io_queue.put(("load_batch", "capture.pcap", [object()] * 3, None))
+            app._poll_io_results()
+            collect.assert_called_once()
 
     def test_packet_navigation_switches_workspace(self):
         app = self.host()

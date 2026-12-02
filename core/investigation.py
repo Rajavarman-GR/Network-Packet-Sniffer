@@ -52,9 +52,14 @@ class InvestigationEngine:
             packet_id = record.get("id")
             if packet_id is None:
                 raise ValueError('Investigation requires source packet IDs')
-            metadata = dict(record)
+            # analyze_packet makes the owned metadata snapshot stored in the
+            # result. The investigation loop only reads the source record.
+            metadata = record
             ai_result = record.get("ai_result")
             analysis = analyze_packet(packet, packet_id, metadata, ai_result)
+            # Reports retain decoded facts and stable IDs, not raw packet
+            # objects. Otherwise an old report pins evicted Scapy packets.
+            analysis["metadata"].pop("packet", None)
             analyses.append(analysis)
             src, dst = str(metadata.get("src") or ""), str(metadata.get("dst") or "")
             sport, dport = str(metadata.get("sport") or ""), str(metadata.get("dport") or "")

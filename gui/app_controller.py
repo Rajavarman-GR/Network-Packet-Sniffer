@@ -6,6 +6,7 @@ exchange data only through bounded queues. Lifecycle cleanup is owned by the
 application controller. Callback names remain compatible with the original UI.
 """
 
+import gc
 import queue
 import uuid
 import threading
@@ -329,14 +330,17 @@ class AppControllerMixin:
 
     def _process_packet(self, packet, is_live=False, refresh=True, update_stats=True):
         self.packet_count += 1
-        self.total_packet_bytes += packet_length(packet)
-        if is_live:
-            self.bandwidth_bytes += packet_length(packet)
         try:
             metadata = get_packet_metadata(packet, self.config.get("timestamp_format", "%H:%M:%S"))
         except (AttributeError, TypeError, ValueError, IndexError, OverflowError) as exc:
             log_warning("Packet metadata parsing failed: {}".format(type(exc).__name__))
             metadata = get_packet_metadata(None)
+            metadata["length"] = packet_length(packet)
+
+        length = metadata["length"]
+        self.total_packet_bytes += length
+        if is_live:
+            self.bandwidth_bytes += length
 
         record = self._append_packet_row(packet, metadata, refresh=refresh, update_stats=update_stats)
         if self.ai_thread is not None:
@@ -456,8 +460,14 @@ class AppControllerMixin:
             self._schedule_io_poll()
             return
         if operation == "load_batch":
+            previous_count = self.packet_count
             for packet in value:
                 self._process_packet(packet, refresh=False, update_stats=False)
+            # Parsed Scapy layers can form reference cycles. During a large
+            # import, waiting for automatic GC allows evicted packets to
+            # inflate RSS far beyond the configured retention window.
+            if self.packet_count // 1024 > previous_count // 1024:
+                gc.collect()
             self._set_operation_state("loading", "{:,} packets processed".format(self.packet_count))
             self._schedule_io_poll()
             return
