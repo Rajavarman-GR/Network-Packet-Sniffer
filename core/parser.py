@@ -12,13 +12,13 @@ def packet_summary(packet):
 def packet_length(packet):
     try:
         value = getattr(packet, "wirelen", None)
-        if value is not None and int(value) >= 0:
+        if value is not None and int(value) > 0:
             return int(value)
     except (AttributeError, TypeError, ValueError, OverflowError):
         pass
     try:
         original = getattr(packet, "original", None)
-        if isinstance(original, (bytes, bytearray, memoryview)):
+        if isinstance(original, (bytes, bytearray, memoryview)) and original:
             return len(original)
     except (AttributeError, TypeError, ValueError):
         pass

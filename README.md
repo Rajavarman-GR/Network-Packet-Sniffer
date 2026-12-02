@@ -5,7 +5,10 @@ A passive Python desktop workbench for authorized network traffic inspection. Ca
 ## Capabilities
 
 - Live capture with Scapy and offline PCAP loading in cancellable batches; search, filter, inspect, and export retained packets.
-- Five Tkinter workspaces: **Overview**, **Packets**, **Flows**, **Investigation**, and **Statistics**, plus settings and packet-decoder dialogs.
+- Six Tkinter workspaces with sidebar navigation: **Dashboard**, **Packet Explorer**, **AI Intelligence**, **Network Flows**, **Investigation**, and **Statistics**, plus settings and packet-decoder dialogs.
+- Selected packets open an evidence-grounded explanation with Beginner, Analyst and Technical levels. The complete field decoder remains available.
+- Dashboard chart tabs use retained packet timestamps, byte lengths, protocols, and endpoints; source-to-destination pairs are shown without assuming local traffic direction.
+- Bounded behavioral heuristics highlight high source packet rates, destination-port variation, and repeated TCP SYN attempts. These observations are distinct from optional ML predictions.
 - Modular packet decoding for DNS, HTTP, TLS, FTP, ICMP and ICMPv6, with Beginner, Analyst and Technical/Raw views.
 - Bounded directional TCP reassembly with connection lifetimes, first-observed-byte overlap handling, gaps, truncation and packet references. Stream-aware inspection can recognize split HTTP headers and visible TLS handshake information.
 - Retained-window forensic correlation linking packet facts, stream observations, decoder heuristics and optional AI predictions. A privacy-minimized investigation JSON summary is available separately from PCAP export.
@@ -39,7 +42,7 @@ python main.py
 
 On Windows PowerShell, activate with `.venv\Scripts\Activate.ps1`; on Linux/macOS, use `source .venv/bin/activate`.
 
-Select an interface and **Start** for authorized live capture, or choose **Open PCAP** (`Ctrl+O`). Inspect a row in **Packets** and open **Decode Packet**. Use **Flows** and **Investigation** after analysis to inspect related evidence; `Ctrl+S` exports the visible packet view. See the [user guide](docs/user_guide.md).
+Select an interface and **Start** for authorized live capture, or choose **Open PCAP** (`Ctrl+O`). Select a row in **Packet Explorer** to read its explanation; **Technical Fields** opens the full decoder. Use **Network Flows** and **Investigation** to inspect related evidence; `Ctrl+S` exports the visible packet view. See the [user guide](docs/user_guide.md).
 
 ## Runtime AI
 
@@ -53,11 +56,11 @@ python -m compileall -q .
 git diff --check
 ```
 
-Tests use synthetic packets and fixtures. The optional [desktop](benchmarks/validate_desktop.py) and [loopback](benchmarks/validate_loopback_capture.py) harnesses require a suitable display and capture environment. See [testing](docs/testing.md), [performance](docs/performance.md), and the [implementation report](docs/implementation_report.md) for dated results and scope.
+Tests use synthetic packets and fixtures. On Windows use `.venv\Scripts\python.exe` after installing requirements. The optional [desktop](benchmarks/validate_desktop.py), [loopback](benchmarks/validate_loopback_capture.py), [GUI benchmark](benchmarks/benchmark_gui_table.py), and [visual audit](benchmarks/capture_visual_audit.py) harnesses require their respective display or capture environment. The V3.1 local run passed 213 tests and nine desktop checks; see [the stabilization report](docs/v3_1_stabilization_report.md) for results, scope, and release decision.
 
 ## Limitations and roadmap
 
-Investigation only covers retained packets; queue pressure, packet loss, incomplete captures and stream limits can omit evidence. Reassembly does not implement IP fragment reassembly, endpoint/ACK emulation or TLS decryption; HTTP/TLS interpretation is limited and encrypted content remains encrypted. The interface is not a persistent case-management system. No verified application screenshots are currently included in the repository.
+Investigation only covers retained packets; queue pressure, packet loss, incomplete captures and stream limits can omit evidence. Reassembly does not implement IP fragment reassembly, endpoint/ACK emulation or TLS decryption; HTTP/TLS interpretation is limited and encrypted content remains encrypted. The interface is not a persistent case-management system. Verified [Dashboard](screenshots/v3-1-final-dashboard.png) and [minimum-size Packet Explorer](screenshots/v3-1-final-packets-light-minimum.png) screenshots show the application on Windows with synthetic packets.
 
 Future work includes independent labeled runtime evaluation, broader platform and driver validation, isolated repeatable performance measurements, and UNSW PCAP scoring only after a defensible feature mapping exists. See [project status](docs/project_status.md) and the [roadmap](docs/implementation_roadmap.md).
 

@@ -1,5 +1,9 @@
 # Performance baseline
 
+## V3.1 GUI measurement (2 December 2026)
+
+The new `python -m benchmarks.benchmark_gui_table` harness exercises real Tk table operations with synthetic metadata. One Windows/Python 3.14.4 run measured 1,000 / 10,000 / 50,000 input rows, with 20,000 retained and at most 2,000 visible at the largest size. Refresh took 0.112 / 0.163 / 0.153 seconds, sort 0.063 / 0.119 / 0.149 seconds, and filter 0.044 / 0.181 / 0.267 seconds. The measured Python allocation peaks were 54 / 247 / 495 KB; native Tk allocations are excluded. These are diagnostic single runs and do not measure live capture loss or model inference. The [V3.1 report](v3_1_stabilization_report.md) gives the broader validation scope.
+
 ## Current feature branch measurement (2 December 2026)
 
 The corrected expiration and incremental accounting implementation completed

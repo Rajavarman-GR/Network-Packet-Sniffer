@@ -7,10 +7,16 @@ import json
 from pathlib import Path
 import tempfile
 import time
+import threading
 import tkinter as tk
 from unittest.mock import patch
 
+import scapy.main
+scapy.main.SCAPY_CACHE_FOLDER = None
+import scapy.config
+scapy.config._set_conf_sockets = lambda: None
 import scapy.all as scapy
+scapy.conf.ifaces.reload = lambda: None
 import joblib
 from sklearn.dummy import DummyClassifier
 
@@ -40,8 +46,9 @@ def main():
         app = PacketSnifferApp(root)
         try:
             assert app.ai_thread is None, 'Harness expects default runtime model to be absent'
-            assert len(app.workspace.tabs()) == 5
-            results.append('Startup without model; five actual Tk workspaces constructed')
+            assert len(app.workspace.tabs()) == 6
+            assert app.ai_description.cget('text').startswith('ML Model: Not configured')
+            results.append('Startup without model; six actual Tk workspaces constructed')
             first = b'GET /test HTTP/1.1\r\nHo'
             packets = []
             for seq, payload in ((1,first),(1+len(first),b'st: example.test\r\n\r\n'),(1,first)):
@@ -67,11 +74,15 @@ def main():
             assert app.evidence_tables['TCP Streams'].get_children()
             assert any(o['protocol']=='TLS' for o in app.investigation_data['stream_observations'])
             assert any('GAP_DETECTED' in s['properties'] for s in app.investigation_data['streams'])
+            first_flow = app.flow_table.get_children()[0]
+            app.flow_table.selection_set(first_flow)
+            app._explain_selected_flow()
+            assert 'Observed' in app.flow_explanation.get('1.0', 'end')
             results.append('PCAP worker, fragmented HTTP/TLS, gaps, retransmission, stream evidence rendering')
             pid=app.packet_manager.records()[0]['id']
             app._jump_to_packet(pid)
             assert app.packet_table.selection()==(str(pid),)
-            assert 'Summary' in app.packet_details.get('1.0','end')
+            assert 'WHAT IS THIS PACKET?' in app.packet_details.get('1.0','end')
             app.open_packet_decoder()
             for child in root.winfo_children():
                 if isinstance(child,tk.Toplevel):child.destroy()
@@ -133,6 +144,62 @@ def main():
             assert not app.ai_thread.is_alive()
             assert not failures,failures
             results.append('Trusted temporary 23-feature classifier through real AI queues; close with AI work pending')
+        finally:
+            if not app._closing:app.on_closing()
+        class DelayedCapture:
+            instance = None
+            def __init__(self, **kwargs):
+                self.ready = threading.Event()
+                self.stopped = threading.Event()
+                self.exception = None
+                self.continue_sniff = False
+                self.running = False
+                self.started_callback = kwargs['started_callback']
+                self.thread = None
+                type(self).instance = self
+            def start(self):
+                def run():
+                    self.running = True
+                    self.ready.wait(2)
+                    self.continue_sniff = True
+                    self.started_callback()
+                    self.stopped.wait(2)
+                    self.running = False
+                self.thread = threading.Thread(target=run, daemon=True)
+                self.thread.start()
+            def stop(self, join=True):
+                self.stopped.set()
+                if join and self.thread is not threading.current_thread():self.thread.join(1)
+        root=tk.Tk();root.withdraw()
+        root.report_callback_exception=lambda *error:failures.append(str(error))
+        app=PacketSnifferApp(root)
+        try:
+            with patch('gui.app_controller.validate_interface',return_value=True), \
+                 patch('gui.app_controller.resolve_scapy_interface',side_effect=lambda value:value), \
+                 patch('core.sniffer.scapy.AsyncSniffer',DelayedCapture):
+                app.interface_var.set('fixture-interface')
+                app.start_capture()
+                assert app.capture_start_pending and app.stop_button.cget('state')=='normal'
+                capture=DelayedCapture.instance
+                app.stop_capture()
+                capture.ready.set()
+                pump(root,lambda:not app.capture_start_pending)
+                capture.thread.join(1)
+                assert not capture.thread.is_alive() and not app.sniffer.running
+                with patch('core.sniffer.scapy.AsyncSniffer',side_effect=PermissionError('Access denied')):
+                    app.start_capture()
+                    pump(root,lambda:not app.capture_start_pending)
+                    dialogs=[child for child in root.winfo_children() if isinstance(child,tk.Toplevel)]
+                    assert dialogs and dialogs[-1].title()=='Capture permission denied'
+                    for dialog in dialogs:dialog.destroy()
+                app.start_capture()
+                closing_capture=DelayedCapture.instance
+                app.on_closing()
+                closing_capture.ready.set()
+                closing_capture.thread.join(1)
+                assert not closing_capture.thread.is_alive()
+            assert not failures,failures
+            results.append('Tk capture startup remains responsive; stop, permission failure, retry, and close clean up workers')
         finally:
             if not app._closing:app.on_closing()
     print(json.dumps({'passed':results,'callback_errors':failures},indent=2))

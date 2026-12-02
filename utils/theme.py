@@ -86,6 +86,9 @@ def apply_tk_theme(root, theme="dark"):
                     bg = colors["success"]
                 elif "stop" in caption or "cancel" in caption:
                     bg = colors["danger"]
+                if str(widget.cget("state")) == "disabled":
+                    bg = colors["elevated"]
+                    fg = colors["disabled"]
                 widget.configure(background=bg, foreground=fg, activebackground=colors["selection"], activeforeground=colors["text"],
                                  disabledforeground=colors["disabled"], relief="flat", highlightthickness=1,
                                  highlightbackground=colors["border"], highlightcolor=colors["accent"])

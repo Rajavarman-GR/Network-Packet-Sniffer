@@ -17,13 +17,13 @@ On Windows, a configured Scapy/Npcap environment is required for interface disco
 
 1. Launch the app and choose a network interface from the top toolbar.
 2. Choose a capture protocol filter (`ALL`, TCP, UDP, ICMP, ARP, DNS, or ICMPv6) and click **Start**. F5 is the Start shortcut.
-3. Open **Overview** to see capture state, retained packet counts, recent packets, and available investigation context. Investigation-only metrics remain unavailable until analysis completes.
-4. Open **Packets**. Search/filter the retained list and select a row. Source/destination are endpoint addresses; ports commonly identify transport services. Packet details show bounded facts and do not establish whether traffic is safe.
-5. Click **Decode Packet**. Start with **Beginner** to see the observed protocol stack, a short explanation, and a next inspection suggestion.
+3. Open **Dashboard** to see capture state, retained packet counts, recent packets, and available investigation context. Investigation-only metrics remain unavailable until analysis completes.
+4. Open **Packet Explorer**. Search/filter the retained list and select a row. Source/destination are endpoint addresses; ports commonly identify transport services. The resizable inspector shows an explanation, observed facts, security context, and a next inspection step.
+5. Change the explanation level to **Beginner**, **Analyst**, or **Technical**. Select **Technical Fields** for the complete decoder dialog.
 6. Read the explanation as context for the packet: a protocol's presence is not a security verdict.
-7. Open **Flows** after analysis to group retained packets into bidirectional conversations. Double-click a row to navigate to one of its packets.
+7. Open **Network Flows** after analysis to group retained packets into bidirectional conversations. Double-click a row to navigate to one of its packets.
 8. Open **Investigation** to review DNS, HTTP, TLS, AI findings, Decoder heuristic findings, and timeline. Double-click evidence to navigate to its retained packet.
-9. Open **Statistics** for capture counters and the latest retained-window analysis report.
+9. Open **AI Intelligence** for model availability, scored counts and separate behavioral heuristic observations. Open **Statistics** for capture counters and the latest retained-window analysis report.
 
 ## Progress from Beginner to Analyst to Technical
 
@@ -31,7 +31,7 @@ On Windows, a configured Scapy/Npcap environment is required for interface disco
 - **Analyst** shows plugin-decoded application data and payload previews. For HTTP/TLS/DNS/FTP/ICMP, the exact output depends on what is visible in that individual packet.
 - **Technical / Raw** shows Scapy's layer/field tree. The Payload / Raw tab shows bounded ASCII and hex bytes.
 
-The packet Decoder examines one packet. Investigation separately reconstructs bounded TCP streams and can interpret split HTTP headers and visible TLS handshakes. Gaps, truncation and missing retained packets limit the result; TLS is not decrypted. Open **TCP Streams** in Investigation to review stream status and packet references.
+The Packet Intelligence inspector examines one packet. Investigation separately reconstructs bounded TCP streams and can interpret split HTTP headers and visible TLS handshakes. Gaps, truncation and missing retained packets limit the result; TLS is not decrypted. Open **TCP Streams** in Investigation to review stream status and packet references.
 
 ## PCAP workflow
 
@@ -61,9 +61,10 @@ Use the AI label as a model output to prioritize inspection, not as a confirmed 
 
 | Workspace/dialog | Use |
 |---|---|
-| Overview | Capture state, retained-packet metrics, recent packets, and post-analysis context. |
-| Packets | Search/filter/sort retained packet rows, inspect packet details, and open Decoder. |
-| Flows | View bidirectional conversations from the last investigation result; double-click to navigate. |
+| Dashboard | Capture state, retained-packet metrics, recent packets, and post-analysis context. |
+| Packet Explorer | Search/filter/sort retained packet rows, inspect packet explanations, and open the full decoder. The table shows up to 2,000 recent matching records. |
+| AI Intelligence | Model status, retained scored/unscored counts, model findings, and separately labeled behavioral heuristics. |
+| Network Flows | View bidirectional conversations from the last investigation result; double-click to navigate. |
 | Investigation | Analyze retained packets and inspect grouped evidence/timeline; supports canceling PCAP load. |
 | Statistics | Capture counters plus retained-window analysis report. |
 | Decoder dialog | Beginner / Analyst / Technical / Raw tabs and separate heuristic findings. |
@@ -79,10 +80,12 @@ Settings are saved as `config.json` at the repository root. Defaults are dark th
 ## Troubleshooting
 
 - **No interfaces / live capture fails:** verify Scapy can discover interfaces and that Npcap/libpcap is installed and permitted. Choose a valid interface and check operating-system capture permissions.
+- **Capture takes time to start:** the interface opens in a background worker. The Start button stays disabled until startup finishes; Stop cancels a pending start. The error dialog describes likely causes and can expand technical details.
+- **AI failed or unscored:** a failed prediction and a skipped queue item are distinct from an unavailable model and from a completed prediction. Inspect the AI Intelligence counts; no label is inferred for these records.
 - **AI unavailable:** the repository does not contain a runtime model artifact. Install only a model and metadata generated for the exact 23-feature schema from a trusted source.
 - **PCAP rejected:** verify it is a readable PCAP supported by Scapy. A malformed file reports an error; packets from already completed batches remain available.
 - **No application decode:** the protocol may not have a plugin, payload may be encrypted, or fields may be split across packets. Review generic fields and payload preview.
 - **No findings:** the limited heuristic scanner only reports its configured patterns; an empty result is not proof of safety.
-- **Large captures:** analysis and navigation use the retained limit, not unlimited file history. GUI table rendering is not virtualized.
+- **Large captures:** analysis and navigation use the retained limit, not unlimited file history. Packet Explorer bounds the visible table at 2,000 rows; retained older packet IDs can still be reached from evidence links.
 
 For implementation detail see [architecture](architecture.md), [Decoder](decoder.md), [AI architecture](ai_architecture.md), and [investigation](investigation.md).

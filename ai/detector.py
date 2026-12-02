@@ -16,7 +16,7 @@ class ThreatDetector:
 
     def predict(self, features):
         if not self.is_available():
-            return self._unavailable()
+            return self._unavailable("MODEL_UNAVAILABLE")
         try:
             raw_label = str(self.loader.predict(features)).upper()
             confidence = self.loader.confidence(features)
@@ -27,18 +27,21 @@ class ThreatDetector:
                 "confidence": confidence,
                 "risk_score": self._risk_score(label, confidence),
                 "model_version": self.loader.model_version,
+                "status": "COMPLETED",
             }
-        except Exception:
-            return self._unavailable()
+        except Exception as exc:
+            return self._unavailable("PREDICTION_FAILED", type(exc).__name__)
 
     @staticmethod
-    def _unavailable():
+    def _unavailable(status="MODEL_UNAVAILABLE", reason=None):
         return {
             "available": False,
             "label": "UNAVAILABLE",
             "confidence": None,
             "risk_score": None,
             "model_version": None,
+            "status": status,
+            "reason": reason,
         }
 
     @staticmethod

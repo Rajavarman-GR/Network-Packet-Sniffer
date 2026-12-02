@@ -34,7 +34,7 @@ class MenuMixin:
             label="About",
             command=lambda: messagebox.showinfo(
                 "About",
-                "Network Packet Sniffer\nVersion 2.0",
+                "Network Packet Sniffer\nV3 development branch",
             ),
         )
 
@@ -50,7 +50,10 @@ class MenuMixin:
             "Getting Started",
             "A packet is one unit of network traffic. Its source and destination identify endpoints; ports commonly identify services. "
             "A protocol defines how devices format and exchange messages. A flow groups related packets into a conversation.\n\n"
-            "Select a packet and open Decode Packet. Beginner explains its protocol stack; Analyst shows decoded application details; "
-            "Technical / Raw shows Scapy fields and payload bytes. Security findings are heuristic evidence, while AI results are separate model outputs.",
+            "Choose an interface and start capture, or open a PCAP file. Select a packet in Packet Explorer to read its explanation. "
+            "Use Beginner, Analyst, or Technical mode; Technical Fields opens the full decoder. "
+            "Inspect Network Flows and Investigation for related evidence. Behavioral findings are heuristics; ML predictions appear only when a compatible trusted model is installed.\n\n"
+            "Terms: TTL is an IPv4 hop limit; SYN starts a TCP connection; ACK acknowledges data; RST resets a connection. "
+            "DNS resolves names, SNI is a visible TLS server-name hint, and a TCP stream reconstructs observed connection data.",
             parent=self.root,
         )

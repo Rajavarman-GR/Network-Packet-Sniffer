@@ -41,7 +41,7 @@ class ToolbarMixin:
                 self.interface_combo.set(self.interface_var.get())
             else:
                 self.interface_combo.current(0)
-        self.interface_combo.grid(row=0, column=1)
+        self.interface_combo.grid(row=0, column=1, sticky="ew", padx=(0, 8))
 
         tk.Label(toolbar, text="Capture filter", bg=PANEL_BG, fg="white", font=(FONT_FAMILY, SIZES["font_body"])).grid(row=0, column=2, padx=(SIZES["space_lg"], SIZES["space_xs"]))
 
@@ -81,8 +81,10 @@ class ToolbarMixin:
         )
         self.stop_button.grid(row=0, column=5, padx=5)
 
+        action_row = tk.Frame(toolbar, bg=PANEL_BG)
+        action_row.grid(row=1, column=0, columnspan=6, sticky="w", padx=12, pady=(0, 8))
         self.export_button = tk.Button(
-            toolbar,
+            action_row,
             text="Export",
             command=self.export_packets,
             bg=PRIMARY,
@@ -91,21 +93,21 @@ class ToolbarMixin:
             relief="flat",
             font=(FONT_FAMILY, SIZES["font_body"]),
         )
-        self.export_button.grid(row=0, column=6, padx=(12, 8))
+        self.export_button.pack(side="left", padx=(0, 8))
 
         self.open_pcap_button = tk.Button(
-            toolbar, text="Open PCAP", command=self.open_pcap, bg=PRIMARY, fg="white",
+            action_row, text="Open PCAP", command=self.open_pcap, bg=PRIMARY, fg="white",
             width=11, relief="flat", font=(FONT_FAMILY, SIZES["font_body"]),
         )
-        self.open_pcap_button.grid(row=0, column=7, padx=(4, 8))
+        self.open_pcap_button.pack(side="left", padx=(0, 8))
 
-        self.cancel_load_button = tk.Button(toolbar, text="Cancel Load", command=self.cancel_pcap_load,
+        self.cancel_load_button = tk.Button(action_row, text="Cancel Load", command=self.cancel_pcap_load,
                                             bg=ERROR, fg="white", width=10, relief="flat",
                                             font=(FONT_FAMILY, SIZES["font_body"]), state="disabled")
-        self.cancel_load_button.grid(row=0, column=8, padx=(4, 8))
+        self.cancel_load_button.pack(side="left", padx=(0, 8))
 
         self.settings_button = tk.Button(
-            toolbar,
+            action_row,
             text="Settings",
             command=self.open_settings,
             bg=WARNING,
@@ -114,6 +116,7 @@ class ToolbarMixin:
             relief="flat",
             font=(FONT_FAMILY, SIZES["font_body"]),
         )
-        self.settings_button.grid(row=0, column=9, padx=(0, 12))
-        for column in range(10):
-            toolbar.grid_columnconfigure(column, weight=1 if column == 1 else 0)
+        self.settings_button.pack(side="left")
+        for column in range(6):
+            toolbar.grid_columnconfigure(column, weight=0)
+        toolbar.grid_columnconfigure(1, minsize=240)

@@ -8,6 +8,7 @@ application controller. Callback names remain compatible with the original UI.
 
 import tkinter as tk
 from tkinter import ttk, filedialog, messagebox
+from core.flow_intelligence import explain_flow
 from gui.presentation import EMPTY_STATES, dashboard_model, decoder_view_model, investigation_groups, operation_label
 from utils.constants import (
     DARK_BG,
@@ -51,6 +52,13 @@ class InvestigationViewMixin:
         self.flow_empty_label = tk.Label(self.flows_view, text=EMPTY_STATES["flows"][0] + "\n" + EMPTY_STATES["flows"][1],
                                          bg=PANEL_BG, fg="#A0A0A0", anchor="w", justify="left")
         self.flow_table.bind("<Double-1>", self._jump_from_flow)
+        self.flow_table.bind("<<TreeviewSelect>>", self._explain_selected_flow)
+        tk.Button(self.flows_view, text="Explain This Flow", command=self._explain_selected_flow).pack(anchor="w", padx=14)
+        self.flow_explanation = tk.Text(self.flows_view, height=7, bg=TABLE_BG, fg="white", wrap="word",
+                                        relief="flat", padx=12, pady=8)
+        self.flow_explanation.pack(fill="x", padx=14, pady=(6, 12))
+        self.flow_explanation.insert("end", "Select a conversation to see observed participants, volume, timing, and related stream evidence.")
+        self.flow_explanation.configure(state="disabled")
 
         controls = tk.Frame(self.investigation_view, bg=PANEL_BG)
         controls.pack(fill="x", padx=10, pady=8)
@@ -114,6 +122,7 @@ class InvestigationViewMixin:
                 table.delete(item)
             self.evidence_packet_ids[table].clear()
         if data is None:
+            self._set_flow_explanation("Select a conversation after analyzing retained packets.")
             self.flow_empty_label.pack(fill="x", padx=14, pady=(0, 10), before=self.flow_box)
             self.investigation_summary.config(text="No investigation results yet. Analysis covers retained packets only.")
             self._investigation_report_lines = ["", "INVESTIGATION", "Unavailable until retained packets are analyzed."]
@@ -122,6 +131,7 @@ class InvestigationViewMixin:
             self._update_overview()
             return
         self.flow_packet_ids = {}
+        self.flow_records = {}
         if data["flows"]:
             self.flow_empty_label.pack_forget()
         else:
@@ -129,6 +139,7 @@ class InvestigationViewMixin:
         for index, flow in enumerate(data["flows"]):
             iid = "flow:{}".format(index)
             self.flow_packet_ids[iid] = flow["packet_ids"]
+            self.flow_records[iid] = flow
             self.flow_table.insert("", "end", iid=iid, values=(flow["source"], flow["destination"], flow["source_port"],
                 flow["destination_port"], flow["protocol"], flow["packet_count"], flow["total_bytes"], "{:.3f}s".format(flow["duration"])))
         groups = investigation_groups(data)
@@ -204,6 +215,13 @@ class InvestigationViewMixin:
             self.search_keyword = ""
             self.display_filter = "ALL"
             self._refresh_packet_table()
+        if not self.packet_table.exists(iid):
+            row = self.packet_manager.get(iid)
+            if row is not None:
+                visible = self.packet_table.get_children()
+                if visible:
+                    self.packet_table.delete(visible[0])
+                self.packet_table.insert("", "end", iid=iid, values=self._row_values(row), tags=self._row_tags(row))
         if self.packet_table.exists(iid):
             self.workspace.select(self.packet_view)
             self.packet_table.selection_set(iid)
@@ -220,3 +238,19 @@ class InvestigationViewMixin:
             packet_ids = getattr(self, "flow_packet_ids", {}).get(selected[0], [])
             if packet_ids:
                 self._jump_to_packet(packet_ids[0])
+
+    def _set_flow_explanation(self, text):
+        self.flow_explanation.configure(state="normal")
+        self.flow_explanation.delete("1.0", "end")
+        self.flow_explanation.insert("end", text)
+        self.flow_explanation.configure(state="disabled")
+
+    def _explain_selected_flow(self, event=None):
+        selected = self.flow_table.selection()
+        flow = getattr(self, "flow_records", {}).get(selected[0]) if selected else None
+        if flow is None:
+            self._set_flow_explanation("Select a conversation to explain.")
+            return
+        details = explain_flow(flow, (self.investigation_data or {}).get("streams", ()))
+        self._set_flow_explanation("{}\n\n{}\n\n{}\n{}".format(
+            details["summary"], "\n".join(details["facts"]), details["limitations"], details["guidance"]))

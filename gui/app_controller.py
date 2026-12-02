@@ -14,12 +14,15 @@ import tkinter as tk
 from tkinter import ttk, filedialog, messagebox
 import scapy.all as scapy
 from ai.feature_extractor import extract_features
+from core.capture_diagnostics import describe_capture_error
 from core.filter_engine import build_bpf_filter
 from core.interfaces import get_network_interfaces, resolve_scapy_interface
 from core.pcap import iter_pcap_batches
 from core.parser import get_packet_metadata, get_payload_preview, matches_display_filter, packet_length
 from core.worker_queue import put_until_stopped
+from gui.dialogs import show_capture_error
 from utils.logger import log_error, log_warning
+from utils.theme import get_tokens
 from utils.validator import (
     validate_export_filename,
     validate_interface,
@@ -89,7 +92,9 @@ class AppControllerMixin:
                 result = self.threat_detector.predict(features)
             except Exception as exc:
                 log_warning("AI packet analysis failed: {}".format(type(exc).__name__))
-                result = {"available": False, "label": "UNAVAILABLE", "confidence": None, "risk_score": None, "model_version": None}
+                result = {"available": False, "label": "UNAVAILABLE", "confidence": None,
+                          "risk_score": None, "model_version": None, "status": "PREDICTION_FAILED",
+                          "reason": type(exc).__name__}
             try:
                 self.ai_result_queue.put_nowait((packet_id, result))
             except queue.Full:
@@ -119,7 +124,7 @@ class AppControllerMixin:
                 self.threat_count += 1
             item_id = str(packet_id)
             if self.packet_table.exists(item_id):
-                self.packet_table.set(item_id, "AI", label)
+                self.packet_table.set(item_id, "AI", self._ai_label(record))
                 record_tags = self._row_tags(record)
                 self.packet_table.item(item_id, tags=record_tags)
             if self.packet_table.selection() and self.packet_table.selection()[0] == item_id:
@@ -133,14 +138,24 @@ class AppControllerMixin:
         if not hasattr(self, "start_button"):
             return
         capturing = self.sniffer.running
-        blocked = self._closing or self.pcap_loading
+        starting = (getattr(self, "capture_start_pending", False)
+                    or getattr(self.sniffer, "starting", False) is True
+                    or getattr(self.sniffer, "worker_alive", False) is True and not capturing)
+        blocked = self._closing or self.pcap_loading or starting
         self.start_button.config(state="disabled" if capturing or blocked else "normal")
-        self.stop_button.config(state="normal" if capturing else "disabled")
+        self.stop_button.config(state="normal" if capturing or starting else "disabled")
+        tokens = get_tokens(getattr(self, "config", {}).get("theme", "dark"))
+        self.start_button.configure(background=tokens["elevated"] if capturing or blocked else tokens["success"])
+        self.stop_button.configure(background=tokens["danger"] if capturing or starting else tokens["elevated"])
         if hasattr(self, "open_pcap_button"):
             self.open_pcap_button.config(state="disabled" if blocked else "normal")
+        for button_name in ("cancel_load_button", "cancel_pcap_button"):
+            button = getattr(self, button_name, None)
+            if button is not None:
+                button.configure(background=tokens["danger"] if str(button.cget("state")) == "normal" else tokens["elevated"])
 
     def start_capture(self):
-        if self._closing or self.pcap_loading or self.sniffer.running:
+        if self._closing or self.pcap_loading or self.sniffer.running or self.capture_start_pending:
             return
         interface = self.interface_var.get()
         protocol = self.protocol_var.get()
@@ -153,28 +168,70 @@ class AppControllerMixin:
             messagebox.showerror("Validation Error", "Please select a valid protocol.")
             return
 
+        capture_interface = resolve_scapy_interface(interface)
+        capture_filter = build_bpf_filter(protocol)
+        self.capture_start_cancelled = False
+        self.capture_start_pending = True
+        self._set_operation_state("starting", interface)
+        self.capture_start_thread = threading.Thread(target=self._capture_start_worker,
+            args=(capture_interface, capture_filter), daemon=True)
+        self.capture_start_thread.start()
+        self.capture_start_after_id = self.root.after(50, self._poll_capture_start, interface)
+
+    def _capture_start_worker(self, interface, capture_filter):
         try:
-            started = self.sniffer.start(
-                resolve_scapy_interface(interface),
-                self.packet_callback,
-                filter_expression=build_bpf_filter(protocol),
-            )
+            result = (self.sniffer.start(interface, self.packet_callback, filter_expression=capture_filter), None)
         except Exception as exc:
-            self._show_capture_error(interface, exc)
+            result = (False, exc)
+        self.capture_start_queue.put_nowait(result)
+
+    def _poll_capture_start(self, interface):
+        self.capture_start_after_id = None
+        if self._closing:
+            return
+        try:
+            started, error = self.capture_start_queue.get_nowait()
+        except queue.Empty:
+            self.capture_start_after_id = self.root.after(50, self._poll_capture_start, interface)
+            return
+        self.capture_start_pending = False
+        if self.capture_start_cancelled:
+            if started:
+                self.sniffer.stop()
+            self._set_operation_state("completed", "capture startup cancelled")
+            self._schedule_capture_cleanup_poll()
+            return
+        if error is not None:
+            self._show_capture_error(interface, error)
+            self._schedule_capture_cleanup_poll()
             return
         if not started:
-            self._sync_capture_controls()
+            self._set_operation_state("error", "capture worker did not start")
+            self._schedule_capture_cleanup_poll()
             return
-
         self.bandwidth_start_time = time.time()
         self.bandwidth_bytes = 0
         self.capture_start_packets = self.packet_count
         self._set_operation_state("capturing", interface)
         self._update_overview()
-        self.start_button.config(state="disabled")
-        self.stop_button.config(state="normal")
         self.health_after_id = self.root.after(300, self._check_capture_health, interface)
         self._schedule_packet_drain()
+
+    def _schedule_capture_cleanup_poll(self):
+        self._sync_capture_controls()
+        if self._closing or not self.sniffer.worker_alive:
+            return
+        if self.capture_cleanup_after_id is None:
+            self.capture_cleanup_after_id = self.root.after(100, self._poll_capture_cleanup)
+
+    def _poll_capture_cleanup(self):
+        self.capture_cleanup_after_id = None
+        if self._closing:
+            return
+        if self.sniffer.worker_alive:
+            self.capture_cleanup_after_id = self.root.after(100, self._poll_capture_cleanup)
+        else:
+            self._sync_capture_controls()
 
     def _set_status_capture_filter(self):
         self.status.config(text=f"Capture filter ready: {self.protocol_var.get()}")
@@ -195,7 +252,7 @@ class AppControllerMixin:
 
         if capture is None or not getattr(capture, "running", True):
             self.sniffer.stop()
-            self.status.config(text="Capture stopped")
+            self._set_operation_state("completed", "capture worker stopped unexpectedly")
             self.start_button.config(state="normal")
             self.stop_button.config(state="disabled")
             return
@@ -203,11 +260,17 @@ class AppControllerMixin:
         self.health_after_id = self.root.after(300, self._check_capture_health, interface)
 
     def _show_capture_error(self, interface, exc):
-        messagebox.showerror("Capture could not start",
-            "Capture could not start on {}.\n\nCause:\n{}\n\nSuggested action:\nCheck the selected interface and capture permissions. Packet capture may require administrator privileges.".format(interface, exc))
+        diagnostic = describe_capture_error(exc, interface)
+        log_error("Capture failure on {}: {}".format(interface, type(exc).__name__))
+        show_capture_error(self.root, diagnostic)
         self._set_operation_state("error", "capture could not start")
 
     def stop_capture(self):
+        if self.capture_start_pending:
+            self.capture_start_cancelled = True
+            self.sniffer.stop()
+            self._set_operation_state("completed", "capture startup cancelled")
+            return
         if not self.sniffer.running:
             self._cancel_health_check()
             return
@@ -220,6 +283,7 @@ class AppControllerMixin:
         self._update_overview()
         self.start_button.config(state="normal")
         self.stop_button.config(state="disabled")
+        self._schedule_capture_cleanup_poll()
 
     def packet_callback(self, packet):
         if self.shutdown_event.is_set():
@@ -265,6 +329,7 @@ class AppControllerMixin:
 
     def _process_packet(self, packet, is_live=False, refresh=True, update_stats=True):
         self.packet_count += 1
+        self.total_packet_bytes += packet_length(packet)
         if is_live:
             self.bandwidth_bytes += packet_length(packet)
         try:
@@ -279,6 +344,12 @@ class AppControllerMixin:
                 self.ai_queue.put_nowait((record["id"], packet, metadata))
             except queue.Full:
                 log_warning("AI queue full; skipping threat analysis for a packet")
+                self.ai_skipped_count += 1
+                record["ai_result"] = {"available": False, "label": "UNSCORED", "confidence": None,
+                                       "risk_score": None, "model_version": None, "status": "UNSCORED",
+                                       "reason": "AI queue saturated"}
+                if self.packet_table.exists(str(record["id"])):
+                    self.packet_table.set(str(record["id"]), "AI", "Unscored")
 
     def _append_packet_row(self, packet, metadata, refresh=True, update_stats=True):
         counters = {
@@ -296,6 +367,14 @@ class AppControllerMixin:
             self.other_count += 1
 
         record, evicted = self.packet_manager.add(packet, metadata)
+        flags = None
+        try:
+            if packet is not None and packet.haslayer(scapy.TCP):
+                flags = str(packet[scapy.TCP].flags)
+        except (AttributeError, IndexError, ValueError):
+            pass
+        record["heuristic_findings"] = self.behavioral_heuristics.observe(metadata, getattr(packet, "time", None),
+                                                                           flags, packet_id=record["id"])
         record["ai_result"] = None if self.threat_detector.is_available() else {
             "available": False,
             "label": "UNAVAILABLE",
@@ -442,6 +521,7 @@ class AppControllerMixin:
             except queue.Empty:
                 break
         self.packet_count = 0
+        self.total_packet_bytes = 0
         self.tcp_count = 0
         self.udp_count = 0
         self.icmp_count = 0
@@ -453,9 +533,11 @@ class AppControllerMixin:
         self.icmpv6_count = 0
         self.suspicious_count = 0
         self.high_risk_count = 0
+        self.ai_skipped_count = 0
         self.bandwidth_bytes = 0
         self.bandwidth_start_time = None
         self.packet_manager.clear()
+        self.behavioral_heuristics.clear()
         self.investigation_engine.max_records = self.max_packets
         self.investigation_generation += 1
         self.investigation_cancel_event.set()
@@ -478,13 +560,15 @@ class AppControllerMixin:
                 self.ai_result_queue.get_nowait()
             except queue.Empty:
                 break
+        self.packet_details.configure(state="normal")
         self.packet_details.delete("1.0", "end")
+        self.packet_details.configure(state="disabled")
         self._refresh_packet_table()
         self._update_statistics()
         self._set_operation_state("idle", "new capture prepared")
 
     def open_pcap(self):
-        if self.io_busy or self._closing:
+        if self.io_busy or self._closing or self.capture_start_pending:
             return
         filepath = filedialog.askopenfilename(defaultextension=".pcap", filetypes=[("PCAP files", "*.pcap"), ("All files", "*.*")])
         if not filepath:
@@ -528,14 +612,15 @@ class AppControllerMixin:
             self.stop_capture()
         except Exception as exc:
             log_error("Shutdown error: {}".format(type(exc).__name__))
-        for callback_id in (self.ai_result_after_id, self.drain_after_id,
+        for callback_id in (self.ai_result_after_id, getattr(self, "capture_start_after_id", None),
+                            getattr(self, "capture_cleanup_after_id", None), self.drain_after_id,
                             self.health_after_id, self.io_poll_after_id):
             if callback_id is not None:
                 try:
                     self.root.after_cancel(callback_id)
                 except tk.TclError:
                     pass
-        for worker in (self.ai_thread, getattr(self, "_pcap_thread", None),
+        for worker in (self.ai_thread, getattr(self, "capture_start_thread", None), getattr(self, "_pcap_thread", None),
                        getattr(self, "_investigation_thread", None),
                        getattr(self, "_export_thread", None)):
             if worker is not None and worker.is_alive():
