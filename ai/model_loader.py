@@ -7,12 +7,22 @@ import numbers
 import os
 from pathlib import Path
 
-import joblib
-
 from ai.feature_extractor import FEATURE_NAMES, FEATURE_SCHEMA_VERSION
 from utils.logger import log_error
 
 MAX_METADATA_BYTES = 256 * 1024
+
+
+class _LazyJoblib:
+    """Keep the existing patchable loader interface without startup imports."""
+
+    @staticmethod
+    def load(path):
+        import joblib as library
+        return library.load(path)
+
+
+joblib = _LazyJoblib()
 
 
 class ModelLoader:
@@ -60,6 +70,8 @@ class ModelLoader:
                         digest.update(chunk)
                 if digest.hexdigest() != metadata['model_sha256']:
                     raise ValueError('model artifact hash mismatch')
+            # Import the optional serialization stack only after a local model
+            # and compatible metadata have passed the cheap checks above.
             model = joblib.load(self.model_path)
             if not callable(getattr(model, "predict", None)):
                 raise ValueError("model has no predict method")

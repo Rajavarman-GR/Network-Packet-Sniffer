@@ -112,10 +112,10 @@ class PacketTableMixin:
         visible = self.packet_table.get_children()
         if len(visible) >= MAX_VISIBLE_PACKET_ROWS:
             self.packet_table.delete(visible[0])
+            visible = visible[1:]
         position = "end"
         if self.current_sort_col:
             new_value = self._sort_value(row, self.current_sort_col)
-            visible = self.packet_table.get_children()
             for index, item in enumerate(visible):
                 existing = self.packet_manager.get(item)
                 if existing is None:
@@ -126,7 +126,7 @@ class PacketTableMixin:
         self.packet_table.insert("", position, iid=str(row["id"]), values=values, tags=self._row_tags(row))
         if self.config.get("auto_scroll", True) and position == "end":
             self.packet_table.yview_moveto(1)
-        self._update_result_label(len(self.packet_table.get_children()))
+        self._update_result_label(min(len(visible) + 1, MAX_VISIBLE_PACKET_ROWS))
 
     def _row_values(self, row):
         protocol = row.get("protocol", "OTHER")
@@ -135,8 +135,9 @@ class PacketTableMixin:
                 row["sport"], row["dport"], row["length"], self._ai_label(row), activity)
 
     def _refresh_packet_table(self):
-        for item in self.packet_table.get_children():
-            self.packet_table.delete(item)
+        children = self.packet_table.get_children()
+        if children:
+            self.packet_table.delete(*children)
 
         rows = [row for row in self.packet_manager.records() if self._row_matches_display(row)]
         if self.current_sort_col:
