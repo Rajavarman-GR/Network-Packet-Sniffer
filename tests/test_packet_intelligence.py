@@ -30,3 +30,25 @@ class PacketIntelligenceTests(unittest.TestCase):
         result = interpret_packet({}, decoded, "Technical")
         self.assertIn("TCP flags: S", result["facts"])
         self.assertTrue(interpret_packet({}, {"layers": None}, "Technical")["summary"])
+
+    def test_failed_prediction_is_not_presented_as_model_verdict(self):
+        row = {"ai_result": {"available": False, "status": "PREDICTION_FAILED"}}
+        result = interpret_packet(row)
+        self.assertIn("prediction failed", " ".join(result["security"]).lower())
+        self.assertNotIn("SUSPICIOUS", " ".join(result["security"]))
+
+    def test_dns_response_does_not_claim_to_be_a_query(self):
+        result = interpret_packet({"protocol": "DNS"}, {"application": {"protocol": "DNS", "kind": "response"}})
+        self.assertIn("response", result["summary"])
+        self.assertIn("matching query", result["behavior"])
+
+    def test_tcp_reset_and_arp_request_use_decoded_fields(self):
+        reset = interpret_packet({"protocol": "TCP"}, {"layers": [{"name": "TCP", "fields": [("flags", "R")]}]})
+        self.assertIn("reset", reset["summary"])
+        arp = interpret_packet({"protocol": "ARP"}, {"layers": [{"name": "ARP", "fields": [("op", "who-has"), ("pdst", "192.0.2.5")]}]})
+        self.assertIn("request", arp["summary"])
+        self.assertIn("192.0.2.5", " ".join(arp["facts"]))
+
+    def test_malformed_confidence_is_omitted(self):
+        result = interpret_packet({"ai_result": {"available": True, "label": "BENIGN", "confidence": "high"}})
+        self.assertNotIn("confidence:", " ".join(result["security"]).lower())

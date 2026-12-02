@@ -15,6 +15,11 @@ from utils.config import MAX_RETAINED_PACKETS, default_config, load_config, norm
 
 
 class ParserAndConfigTests(unittest.TestCase):
+    def test_synthetic_packet_length_falls_back_from_empty_original(self):
+        from core.parser import packet_length
+        packet = scapy.IP(src="192.0.2.1", dst="198.51.100.1") / scapy.UDP(sport=1234, dport=53)
+        self.assertEqual(packet_length(packet), len(packet))
+
     def test_feature_schema_and_flow_context_are_deterministic(self):
         packet = scapy.IP(src="192.0.2.1", dst="192.0.2.2", ttl=42) / scapy.TCP(sport=1234, dport=443, flags="S")
         metadata = get_packet_metadata(packet)

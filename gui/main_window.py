@@ -43,8 +43,15 @@ class PacketSnifferApp(MenuMixin, ToolbarMixin, PacketTableMixin, DetailsPanelMi
         self.ai_stop_event = threading.Event()
         self.ai_thread = None
         self.ai_result_after_id = None
+        self.capture_start_queue = queue.Queue(maxsize=1)
+        self.capture_start_thread = None
+        self.capture_start_after_id = None
+        self.capture_cleanup_after_id = None
+        self.capture_start_pending = False
+        self.capture_start_cancelled = False
 
         self.packet_count = 0
+        self.total_packet_bytes = 0
         self.tcp_count = 0
         self.udp_count = 0
         self.icmp_count = 0
@@ -106,8 +113,11 @@ class PacketSnifferApp(MenuMixin, ToolbarMixin, PacketTableMixin, DetailsPanelMi
 
     def configure_window(self):
         self.root.title("Network Security Analyst Workbench")
-        self.root.geometry(f"{WINDOW_WIDTH}x{WINDOW_HEIGHT}")
-        self.root.minsize(1000, 650)
+        screen_width, screen_height = self.root.winfo_screenwidth(), self.root.winfo_screenheight()
+        width = min(WINDOW_WIDTH, max(900, screen_width - 40))
+        height = min(WINDOW_HEIGHT, max(550, screen_height - 100))
+        self.root.geometry(f"{width}x{height}+{max(0, (screen_width-width)//2)}+{max(0, (screen_height-height)//2-20)}")
+        self.root.minsize(min(1000, width), min(600, height))
         self.root.configure(bg=DARK_BG)
 
     def create_styles(self):
@@ -132,23 +142,25 @@ class PacketSnifferApp(MenuMixin, ToolbarMixin, PacketTableMixin, DetailsPanelMi
         self.header = tk.Frame(self.root, bg=HEADER_BG, height=70)
         header = self.header
         header.pack(fill="x")
+        title_stack = tk.Frame(header, bg=HEADER_BG)
+        title_stack.pack(side="left", padx=18, pady=8)
 
         title = tk.Label(
-            header,
+            title_stack,
             text="Network Security Analyst Workbench",
             font=(FONT_FAMILY, SIZES["font_title"], "bold"),
             bg=HEADER_BG,
             fg="white",
         )
-        title.pack(side="left", padx=18, pady=(10, 0))
+        title.pack(anchor="w")
 
         subtitle = tk.Label(
-            header,
+            title_stack,
             text="Packets · Conversations · Investigation",
             bg=HEADER_BG,
             fg="#A0A0A0", font=(FONT_FAMILY, SIZES["font_small"]),
         )
-        subtitle.pack(anchor="w", padx=18, pady=(0, 9))
+        subtitle.pack(anchor="w", pady=(2, 0))
         self.capture_state_badge = tk.Label(header, text="IDLE", bg="#334155", fg="white",
                                             font=(FONT_FAMILY, SIZES["font_small"], "bold"), padx=SIZES["space_md"], pady=SIZES["space_sm"])
         self.capture_state_badge.place(relx=1.0, x=-18, y=20, anchor="ne")
@@ -177,6 +189,7 @@ class PacketSnifferApp(MenuMixin, ToolbarMixin, PacketTableMixin, DetailsPanelMi
         self.workspace.add(self.flows_view, text="Network Flows")
         self.workspace.add(self.investigation_view, text="Investigation")
         self.workspace.add(self.analysis_stats_view, text="Statistics")
+        self.workspace.bind("<<NotebookTabChanged>>", self._on_workspace_change)
         for label, target in (("Dashboard", self.overview_view), ("Live Capture", self.overview_view),
                               ("Packet Explorer", self.packet_view), ("AI Intelligence", self.ai_view),
                               ("Network Flows", self.flows_view), ("Investigation", self.investigation_view),
@@ -191,10 +204,11 @@ class PacketSnifferApp(MenuMixin, ToolbarMixin, PacketTableMixin, DetailsPanelMi
         self.packet_panes = ttk.Panedwindow(self.packet_view, orient="horizontal")
         self.packet_panes.pack(fill="both", expand=True)
         self.left_panel = tk.Frame(self.packet_panes, bg=PANEL_BG)
-        self.packet_panes.add(self.left_panel, weight=4)
+        self.packet_panes.add(self.left_panel, weight=3)
 
         self.right_panel = tk.Frame(self.packet_panes, bg=PANEL_BG, width=360)
         self.packet_panes.add(self.right_panel, weight=2)
+        self.packet_panes.bind("<Configure>", self._size_packet_inspector)
 
         self.create_overview()
         self.create_packet_table()
@@ -203,35 +217,59 @@ class PacketSnifferApp(MenuMixin, ToolbarMixin, PacketTableMixin, DetailsPanelMi
         self.create_investigation_views()
         self.create_ai_workspace()
 
+    def _size_packet_inspector(self, event):
+        """Keep the explanation readable when the window reaches its minimum size."""
+        if event.width >= 760:
+            target = event.width - 350
+            if self.packet_panes.sashpos(0) > target:
+                self.packet_panes.sashpos(0, target)
+
     def create_ai_workspace(self):
-        tk.Label(self.ai_view, text="AI Intelligence", bg=PANEL_BG, fg="white",
+        self.ai_scroll_canvas = tk.Canvas(self.ai_view, bg=PANEL_BG, highlightthickness=0)
+        ai_scroll = ttk.Scrollbar(self.ai_view, orient="vertical", command=self.ai_scroll_canvas.yview)
+        self.ai_scroll_canvas.configure(yscrollcommand=ai_scroll.set)
+        self.ai_scroll_canvas.pack(side="left", fill="both", expand=True)
+        ai_scroll.pack(side="right", fill="y")
+        parent = tk.Frame(self.ai_scroll_canvas, bg=PANEL_BG)
+        window_id = self.ai_scroll_canvas.create_window((0, 0), window=parent, anchor="nw")
+        parent.bind("<Configure>", lambda event: self.ai_scroll_canvas.configure(scrollregion=self.ai_scroll_canvas.bbox("all")))
+        self.ai_scroll_canvas.bind("<Configure>", lambda event: self.ai_scroll_canvas.itemconfigure(window_id, width=event.width))
+        parent.bind("<MouseWheel>", lambda event: self.ai_scroll_canvas.yview_scroll(-int(event.delta / 120), "units"))
+        tk.Label(parent, text="AI Intelligence", bg=PANEL_BG, fg="white",
                  font=(FONT_FAMILY, SIZES["font_title"], "bold")).pack(anchor="w", padx=20, pady=(20, 4))
-        self.ai_description = tk.Label(self.ai_view, bg=PANEL_BG, fg="#A0A0A0", anchor="w",
+        self.ai_description = tk.Label(parent, bg=PANEL_BG, fg="#A0A0A0", anchor="w",
                                        justify="left", wraplength=700)
         self.ai_description.pack(fill="x", padx=20, pady=(0, 14))
         self.ai_metrics = {}
-        metrics = tk.Frame(self.ai_view, bg=PANEL_BG)
+        metrics = tk.Frame(parent, bg=PANEL_BG)
         metrics.pack(fill="x", padx=16)
-        for index, name in enumerate(("Scored", "Unscored", "Suspicious", "High risk", "AI queue", "Skipped")):
+        for index, name in enumerate(("Scored", "Pending", "Unavailable", "Failed",
+                                      "Suspicious", "High risk", "AI queue", "Skipped")):
             card = tk.LabelFrame(metrics, text=name, bg=PANEL_BG, fg="white", padx=12, pady=8)
-            card.grid(row=0, column=index, sticky="ew", padx=4)
+            card.grid(row=index // 4, column=index % 4, sticky="ew", padx=4, pady=3)
             value = tk.Label(card, text="0", bg=PANEL_BG, fg="white",
                              font=(FONT_FAMILY, SIZES["font_metric"], "bold"))
             value.pack(anchor="w")
-            metrics.grid_columnconfigure(index, weight=1)
+            metrics.grid_columnconfigure(index % 4, weight=1)
             self.ai_metrics[name] = value
-        tk.Label(self.ai_view, text="Recent model findings", bg=PANEL_BG, fg="white",
+        tk.Label(parent, text="Recent model findings", bg=PANEL_BG, fg="white",
                  font=(FONT_FAMILY, SIZES["font_section"], "bold")).pack(anchor="w", padx=20, pady=(22, 8))
-        self.ai_findings = ttk.Treeview(self.ai_view, columns=("Packet", "Prediction", "Confidence", "Model"),
-                                        show="headings", height=12)
+        self.ai_findings_empty = tk.Label(parent, text="No model findings in retained packets.",
+                                          bg=PANEL_BG, fg="#A0A0A0", anchor="w")
+        self.ai_findings_empty.pack(fill="x", padx=20)
+        self.ai_findings = ttk.Treeview(parent, columns=("Packet", "Prediction", "Confidence", "Model"),
+                                        show="headings", height=7)
         for name, width in (("Packet", 90), ("Prediction", 160), ("Confidence", 130), ("Model", 180)):
             self.ai_findings.heading(name, text=name)
             self.ai_findings.column(name, width=width, anchor="w")
-        self.ai_findings.pack(fill="both", expand=True, padx=20, pady=(0, 20))
+        self.ai_findings.pack(fill="x", padx=20, pady=(0, 12))
         self.ai_findings.bind("<Double-1>", self._jump_from_ai_finding)
-        tk.Label(self.ai_view, text="Behavioral observations (heuristics)", bg=PANEL_BG, fg="white",
+        tk.Label(parent, text="Behavioral observations (heuristics)", bg=PANEL_BG, fg="white",
                  font=(FONT_FAMILY, SIZES["font_section"], "bold")).pack(anchor="w", padx=20, pady=(0, 6))
-        self.heuristic_findings = ttk.Treeview(self.ai_view, columns=("Packet", "Observation"),
+        self.heuristic_empty = tk.Label(parent, text="No behavioral sequence has reached a finding threshold.",
+                                        bg=PANEL_BG, fg="#A0A0A0", anchor="w")
+        self.heuristic_empty.pack(fill="x", padx=20)
+        self.heuristic_findings = ttk.Treeview(parent, columns=("Packet", "Observation"),
                                                 show="headings", height=5)
         self.heuristic_findings.heading("Packet", text="Packet")
         self.heuristic_findings.heading("Observation", text="Observation")
@@ -253,11 +291,20 @@ class PacketSnifferApp(MenuMixin, ToolbarMixin, PacketTableMixin, DetailsPanelMi
         if loader.available:
             self.ai_description.config(text=f"ML model: {loader.model_name} {loader.model_version} | Runtime schema: {loader.metadata.get('feature_schema_version', 'unknown')}. Predictions are model outputs, not confirmed incidents.")
         else:
-            self.ai_description.config(text="ML Model: Not configured. Packet decoding and evidence-based explanations remain available. Install a trusted compatible runtime model and metadata to enable scoring.")
+            missing = not loader.model_path.is_file() and not loader.metadata_path.is_file()
+            if missing:
+                description = "ML Model: Not configured. Packet decoding and evidence-based explanations remain available. Install a trusted compatible runtime model and metadata to enable scoring."
+            else:
+                description = f"ML Model: Incompatible or incomplete ({loader.error or 'load failed'}). Check the trusted model and metadata. Deterministic analysis remains available."
+            self.ai_description.config(text=description)
         rows = self.packet_manager.records()
         scored = [r for r in rows if (r.get("ai_result") or {}).get("available")]
         self.ai_metrics["Scored"].config(text=f"{len(scored):,}")
-        self.ai_metrics["Unscored"].config(text=f"{len(rows) - len(scored):,}")
+        pending = sum(r.get("ai_result") is None for r in rows)
+        failed = sum((r.get("ai_result") or {}).get("status") == "PREDICTION_FAILED" for r in rows)
+        self.ai_metrics["Pending"].config(text=f"{pending:,}")
+        self.ai_metrics["Failed"].config(text=f"{failed:,}")
+        self.ai_metrics["Unavailable"].config(text=f"{len(rows) - len(scored) - pending - failed:,}")
         self.ai_metrics["Suspicious"].config(text=f"{sum(r['ai_result'].get('label') == 'SUSPICIOUS' for r in scored):,}")
         self.ai_metrics["High risk"].config(text=f"{sum(r['ai_result'].get('label') == 'HIGH RISK' for r in scored):,}")
         self.ai_metrics["AI queue"].config(text=f"{self.ai_queue.qsize():,} / {self.ai_queue.maxsize:,}")
@@ -266,6 +313,8 @@ class PacketSnifferApp(MenuMixin, ToolbarMixin, PacketTableMixin, DetailsPanelMi
         if existing:
             self.ai_findings.delete(*existing)
         findings = [r for r in scored if r["ai_result"].get("label") in {"SUSPICIOUS", "HIGH RISK"}]
+        self.ai_findings_empty.config(text="No compatible model is configured." if not loader.available else
+                                      "No suspicious model predictions in retained packets." if not findings else "")
         for row in findings[-200:]:
             result = row["ai_result"]
             confidence = result.get("confidence")
@@ -275,6 +324,7 @@ class PacketSnifferApp(MenuMixin, ToolbarMixin, PacketTableMixin, DetailsPanelMi
         if existing:
             self.heuristic_findings.delete(*existing)
         observations = [(row["id"], finding) for row in rows for finding in row.get("heuristic_findings", ())]
+        self.heuristic_empty.config(text="No behavioral sequence has reached a finding threshold." if not observations else "")
         for index, (packet_id, finding) in enumerate(observations[-200:]):
             self.heuristic_findings.insert("", "end", iid=f"h-{index}", values=(packet_id, finding))
 
@@ -290,6 +340,13 @@ class PacketSnifferApp(MenuMixin, ToolbarMixin, PacketTableMixin, DetailsPanelMi
             if values:
                 self._jump_to_packet(values[0])
 
+    def _on_workspace_change(self, event=None):
+        selected = self.workspace.select()
+        if selected == str(self.ai_view):
+            self._update_ai_workspace(force=True)
+        elif selected == str(self.overview_view):
+            self._update_overview()
+
 
     def apply_theme(self):
         theme = self.config.get("theme", "dark")
@@ -300,6 +357,9 @@ class PacketSnifferApp(MenuMixin, ToolbarMixin, PacketTableMixin, DetailsPanelMi
         self.header.configure(bg=tokens["navigation"])
         self.toolbar.configure(bg=tokens["surface"])
         self.sidebar.configure(bg=tokens["navigation"])
+        for canvas in (getattr(self, "overview_scroll_canvas", None), getattr(self, "ai_scroll_canvas", None)):
+            if canvas is not None:
+                canvas.configure(bg=tokens["surface"])
         for child in self.sidebar.winfo_children():
             try:
                 child.configure(bg=tokens["navigation"], fg=tokens["text"])
@@ -326,6 +386,7 @@ class PacketSnifferApp(MenuMixin, ToolbarMixin, PacketTableMixin, DetailsPanelMi
                 pass
         self.packet_table.tag_configure("AI_SUSPICIOUS", foreground=tokens["warning"])
         self.packet_table.tag_configure("AI_HIGH_RISK", foreground=tokens["danger"])
+        self.packet_details.tag_configure("section", foreground=tokens["accent"])
 
 
 

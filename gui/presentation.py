@@ -95,7 +95,7 @@ def dashboard_model(counts, investigation=None):
         "packets": counts.get("packets", 0),
         "packets_per_second": counts.get("packets_per_second"),
         "active_flows": len(investigation.get("flows", ())) if investigation is not None else None,
-        "bytes": investigation.get("total_bytes") if investigation is not None else None,
+        "bytes": counts.get("bytes", investigation.get("total_bytes") if investigation is not None else None),
         "suspicious_ai": counts.get("suspicious_ai", 0),
         "high_risk_ai": counts.get("high_risk_ai", 0),
         "security_findings": sum(item.get("source_type") != "ai" for item in investigation.get("findings", ()) if isinstance(item, dict)) if investigation is not None else None,
@@ -120,7 +120,7 @@ def decoder_view_model(decoded, mode):
 
 def operation_label(state, detail=None):
     """Stable user-facing labels for capture and background activity states."""
-    labels = {"idle": "Idle", "capturing": "Capturing", "loading": "Loading PCAP",
+    labels = {"idle": "Idle", "starting": "Starting capture", "capturing": "Capturing", "loading": "Loading PCAP",
               "analyzing": "Analyzing retained packets", "completed": "Completed", "error": "Error"}
     label = labels.get(state, "Idle")
     return "{} — {}".format(label, detail) if detail else label

@@ -85,11 +85,21 @@ class StatisticsMixin:
             self._update_ai_workspace()
 
     def create_overview(self):
-        tk.Label(self.overview_view, text="Traffic at a glance", bg=PANEL_BG, fg="white",
+        self.overview_scroll_canvas = tk.Canvas(self.overview_view, bg=PANEL_BG, highlightthickness=0)
+        overview_scroll = ttk.Scrollbar(self.overview_view, orient="vertical", command=self.overview_scroll_canvas.yview)
+        self.overview_scroll_canvas.configure(yscrollcommand=overview_scroll.set)
+        self.overview_scroll_canvas.pack(side="left", fill="both", expand=True)
+        overview_scroll.pack(side="right", fill="y")
+        parent = tk.Frame(self.overview_scroll_canvas, bg=PANEL_BG)
+        window_id = self.overview_scroll_canvas.create_window((0, 0), window=parent, anchor="nw")
+        parent.bind("<Configure>", lambda event: self.overview_scroll_canvas.configure(scrollregion=self.overview_scroll_canvas.bbox("all")))
+        self.overview_scroll_canvas.bind("<Configure>", lambda event: self.overview_scroll_canvas.itemconfigure(window_id, width=event.width))
+        parent.bind("<MouseWheel>", lambda event: self.overview_scroll_canvas.yview_scroll(-int(event.delta / 120), "units"))
+        tk.Label(parent, text="Traffic at a glance", bg=PANEL_BG, fg="white",
                  font=(FONT_FAMILY, SIZES["font_title"], "bold")).pack(anchor="w", padx=SIZES["space_lg"], pady=(SIZES["space_lg"], SIZES["space_xs"]))
-        self.overview_state = tk.Label(self.overview_view, text=operation_label("idle"), bg=PANEL_BG, fg="#A0A0A0", anchor="w")
+        self.overview_state = tk.Label(parent, text=operation_label("idle"), bg=PANEL_BG, fg="#A0A0A0", anchor="w")
         self.overview_state.pack(anchor="w", padx=18, pady=(0, 12))
-        cards = tk.Frame(self.overview_view, bg=PANEL_BG)
+        cards = tk.Frame(parent, bg=PANEL_BG)
         cards.pack(fill="x", padx=12, pady=(0, 12))
         names = (("Packets", "packets"), ("Packets / sec", "packets_per_second"), ("Flows", "active_flows"),
                  ("Bytes analyzed", "bytes"), ("AI suspicious", "suspicious_ai"), ("AI high risk", "high_risk_ai"),
@@ -103,7 +113,7 @@ class StatisticsMixin:
             self.overview_metrics[key] = value
         for column in range(4):
             cards.grid_columnconfigure(column, weight=1)
-        self.chart_notebook = ttk.Notebook(self.overview_view)
+        self.chart_notebook = ttk.Notebook(parent)
         self.chart_notebook.pack(fill="x", padx=16, pady=(0, 10))
         self.chart_canvases = {}
         for name in ("Traffic over time", "Protocols", "Top sources", "Observed directions"):
@@ -114,7 +124,7 @@ class StatisticsMixin:
         self.chart_notebook.bind("<<NotebookTabChanged>>", lambda event: self._paint_dashboard_charts())
         self._last_dashboard_chart_refresh = 0.0
         self._dashboard_chart_data = chart_data(())
-        content = tk.Frame(self.overview_view, bg=PANEL_BG)
+        content = tk.Frame(parent, bg=PANEL_BG)
         content.pack(fill="both", expand=True, padx=16, pady=(0, 12))
         recent_frame = tk.LabelFrame(content, text="Recent retained packets", bg=PANEL_BG, fg="white", padx=8, pady=8)
         recent_frame.pack(side="left", fill="both", expand=True, padx=(0, 6))
@@ -126,7 +136,8 @@ class StatisticsMixin:
         self.overview_recent.bind("<Double-1>", self._jump_from_overview)
         context_box = ttk.Frame(content)
         context_box.pack(side="right", fill="both", expand=True, padx=(6, 0))
-        self.overview_context = tk.Text(context_box, width=38, bg=TABLE_BG, fg="white", wrap="word", relief="flat", padx=10, pady=10)
+        self.overview_context = tk.Text(context_box, width=38, bg=TABLE_BG, fg="white", wrap="word", relief="flat", padx=10, pady=10,
+                                        font=(FONT_FAMILY, SIZES["font_body"]))
         context_scroll = ttk.Scrollbar(context_box, orient="vertical", command=self.overview_context.yview)
         self.overview_context.configure(yscrollcommand=context_scroll.set)
         self.overview_context.pack(side="left", fill="both", expand=True)
@@ -180,7 +191,7 @@ class StatisticsMixin:
         pps = None
         if elapsed > 0 and self.capture_start_packets is not None:
             pps = (self.packet_count - self.capture_start_packets) / elapsed
-        model = dashboard_model({"packets": len(self.packet_manager), "packets_per_second": pps,
+        model = dashboard_model({"packets": len(self.packet_manager), "bytes": self.total_packet_bytes, "packets_per_second": pps,
             "suspicious_ai": self.suspicious_count, "high_risk_ai": self.high_risk_count}, self.investigation_data)
         for key, value in model.items():
             if key not in self.overview_metrics:
@@ -195,7 +206,12 @@ class StatisticsMixin:
                 record.get("src"), record.get("dst"), self._ai_label(record)))
         self.overview_context.configure(state="normal")
         self.overview_context.delete("1.0", "end")
-        self.overview_context.insert("end", getattr(self, "_overview_context_text", EMPTY_STATES["overview"][0]))
+        if self.investigation_data is None and len(self.packet_manager):
+            context = ("{} packets retained.\n\nSelect a packet in Packet Explorer for an explanation, "
+                       "or analyze retained packets to populate flows and forensic findings.").format(len(self.packet_manager))
+        else:
+            context = getattr(self, "_overview_context_text", EMPTY_STATES["overview"][0])
+        self.overview_context.insert("end", context)
         self.overview_context.configure(state="disabled")
         now = time.monotonic()
         if (now - self._last_dashboard_chart_refresh >= 1.0

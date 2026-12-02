@@ -42,7 +42,7 @@ class DetailsPanelMixin:
         controls = tk.Frame(self.right_panel, bg=PANEL_BG)
         controls.pack(fill="x", padx=15, pady=(0, 6))
         tk.Button(controls, text="Explain This Packet", command=lambda: self.show_packet_details(None),
-                  bg=PRIMARY, fg="white", relief="flat").pack(side="left")
+                  bg=PRIMARY, fg="white", relief="flat").pack(side="left", padx=(0, 8))
 
         tk.Button(
             controls,
@@ -72,7 +72,11 @@ class DetailsPanelMixin:
             insertbackground="white",
             relief="flat",
             wrap="word",
+            font=(FONT_FAMILY, SIZES["font_body"]),
+            padx=12, pady=10, spacing3=3,
         )
+        self.packet_details.tag_configure("section", font=(FONT_FAMILY, SIZES["font_body"], "bold"),
+                                          foreground=get_tokens(self.config.get("theme", "dark"))["accent"])
         details_scrollbar = ttk.Scrollbar(details_frame, orient="vertical", command=self.packet_details.yview)
         self.packet_details.configure(yscrollcommand=details_scrollbar.set)
         self.packet_details.pack(side="left", fill="both", expand=True)
@@ -95,7 +99,8 @@ class DetailsPanelMixin:
             log_error("Packet decode failed: {}".format(type(exc).__name__))
             decoded = {}
         intelligence = interpret_packet(row, decoded, self.explanation_mode.get())
-        sections = ["WHAT IS THIS PACKET?", intelligence["summary"], "", "OBSERVED FACTS",
+        sections = ["WHAT IS THIS PACKET?", intelligence["summary"], "", "WHY IT MATTERS",
+                    intelligence["context"], "", "OBSERVED FACTS",
                     *intelligence["facts"], "", "NETWORK BEHAVIOR", intelligence["behavior"],
                     "", "SECURITY CONTEXT", *intelligence["security"],
                     "", "INSPECT NEXT", intelligence["guidance"]]
@@ -104,6 +109,11 @@ class DetailsPanelMixin:
         self.packet_details.configure(state="normal")
         self.packet_details.delete("1.0", "end")
         self.packet_details.insert("end", "\n".join(sections))
+        for heading in ("WHAT IS THIS PACKET?", "WHY IT MATTERS", "OBSERVED FACTS", "NETWORK BEHAVIOR",
+                        "SECURITY CONTEXT", "INSPECT NEXT", "TECHNICAL FIELDS"):
+            start = self.packet_details.search(heading, "1.0", stopindex="end")
+            if start:
+                self.packet_details.tag_add("section", start, f"{start}+{len(heading)}c")
         self.packet_details.configure(state="disabled")
         return
 

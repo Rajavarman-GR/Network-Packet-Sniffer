@@ -39,7 +39,7 @@ class StatusbarMixin:
             self.overview_state.config(text=text)
         if hasattr(self, "capture_state_badge"):
             tokens = get_tokens(self.config.get("theme", "dark"))
-            colors = {"idle": tokens["muted"], "capturing": tokens["success"], "loading": tokens["info"],
+            colors = {"idle": tokens["muted"], "starting": tokens["info"], "capturing": tokens["success"], "loading": tokens["info"],
                       "analyzing": tokens["warning"], "completed": tokens["accent"], "error": tokens["danger"]}
             badge_text = tokens["background"] if self.config.get("theme", "dark") == "dark" else "#FFFFFF"
             self.capture_state_badge.config(text=state.upper(), bg=colors.get(state, tokens["muted"]), fg=badge_text)

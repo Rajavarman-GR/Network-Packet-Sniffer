@@ -27,3 +27,9 @@ class BehavioralHeuristicsTests(unittest.TestCase):
         detector.observe({"src": "c"}, timestamp=4)
         self.assertEqual(len(detector.sources), 2)
         self.assertNotIn("a", detector.sources)
+
+    def test_findings_reference_observed_packet_ids(self):
+        detector = BehavioralHeuristics(rate_threshold=2)
+        detector.observe({"src": "192.0.2.1"}, timestamp=1, packet_id=7)
+        findings = detector.observe({"src": "192.0.2.1"}, timestamp=2, packet_id=8)
+        self.assertIn("7, 8", findings[0])

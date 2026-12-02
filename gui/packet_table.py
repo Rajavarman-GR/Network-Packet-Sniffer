@@ -158,7 +158,13 @@ class PacketTableMixin:
         if row.get("ai_result") is None:
             return "Pending"
         result = row["ai_result"]
-        return result.get("label", "Unavailable") if result.get("available") else "Unavailable"
+        if result.get("available"):
+            return result.get("label", "Unavailable")
+        if result.get("status") == "PREDICTION_FAILED":
+            return "Failed"
+        if result.get("status") == "UNSCORED":
+            return "Unscored"
+        return "Unavailable"
 
     def _row_tags(self, row):
         tags = [row.get("protocol", "OTHER")]
