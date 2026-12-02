@@ -1,6 +1,8 @@
 """Trusted local model loading and compatibility validation."""
 
 import json
+import hashlib
+import math
 import numbers
 import os
 from pathlib import Path
@@ -51,6 +53,13 @@ class ModelLoader:
                     or any(not isinstance(value, str) or not value for value in declared_classes)
                     or len(declared_classes) != len(set(declared_classes))):
                 raise ValueError("model metadata has invalid classes")
+            if metadata.get('model_sha256'):
+                digest = hashlib.sha256()
+                with self.model_path.open('rb') as handle:
+                    for chunk in iter(lambda: handle.read(1024 * 1024), b''):
+                        digest.update(chunk)
+                if digest.hexdigest() != metadata['model_sha256']:
+                    raise ValueError('model artifact hash mismatch')
             model = joblib.load(self.model_path)
             if not callable(getattr(model, "predict", None)):
                 raise ValueError("model has no predict method")
@@ -83,15 +92,30 @@ class ModelLoader:
     def predict(self, features):
         if not self.available:
             raise RuntimeError(self.error or "model unavailable")
-        return self.model.predict([features])[0]
+        self._validate_features(features)
+        value = self.model.predict([features])[0]
+        if str(value) not in self.metadata['classes']:
+            raise ValueError('prediction class is absent from metadata')
+        return value
 
     def confidence(self, features):
         if not self.available:
             return None
         if callable(getattr(self.model, "predict_proba", None)):
+            self._validate_features(features)
             probabilities = self.model.predict_proba([features])[0]
-            return float(max(probabilities))
+            if (len(probabilities) != len(self.metadata['classes']) or
+                    any(not math.isfinite(float(p)) or not 0 <= float(p) <= 1 for p in probabilities)
+                    or not math.isclose(sum(probabilities), 1.0, rel_tol=1e-5, abs_tol=1e-5)):
+                raise ValueError('invalid class probabilities')
+            predicted = str(self.predict(features))
+            return float(probabilities[self.metadata['classes'].index(predicted)])
         return None
+
+    @staticmethod
+    def _validate_features(features):
+        if len(features) != len(FEATURE_NAMES) or not all(math.isfinite(float(value)) for value in features):
+            raise ValueError('inference requires 23 finite runtime values')
 
 
 def _is_network_path(path):

@@ -10,6 +10,7 @@ are never replaced unless --force is given explicitly.
 
 import argparse
 import csv
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -28,6 +29,7 @@ from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import StandardScaler
 
 from ai.feature_extractor import FEATURE_NAMES, FEATURE_SCHEMA_VERSION
+from training.dataset_adapter import load_training_dataset, get_feature_matrix
 
 
 MODEL_DIR = ROOT / "ai" / "model"
@@ -36,14 +38,9 @@ RESEARCH_MODEL_DIR = MODEL_DIR / "unsw_flow"
 
 def load_dataset(path):
     with Path(path).expanduser().open("r", newline="", encoding="utf-8") as handle:
-        rows = list(csv.DictReader(handle))
-    required = set(FEATURE_NAMES) | {"label"}
-    missing = required.difference(rows[0] if rows else {})
-    if missing:
-        raise ValueError(f"Dataset is missing columns: {sorted(missing)}")
-    features = [[float(row[name]) for name in FEATURE_NAMES] for row in rows]
-    labels = [row["label"] for row in rows]
-    return features, labels
+        if next(csv.reader(handle), None) != [*FEATURE_NAMES, 'label']:
+            raise ValueError('Dataset requires exact runtime feature order followed by label')
+    return get_feature_matrix(load_training_dataset(Path(path).expanduser()))
 
 
 def _is_within(path, parent):
@@ -84,6 +81,15 @@ def _stage_and_save(pipeline, metadata, output_dir, model_path, metadata_path, f
         staged_model = Path(staging_dir) / "threat_model.joblib"
         staged_metadata = Path(staging_dir) / "metadata.json"
         joblib.dump(pipeline, staged_model)
+        metadata = dict(metadata)
+        digest = hashlib.sha256()
+        with staged_model.open('rb') as handle:
+            for chunk in iter(lambda: handle.read(1024 * 1024), b''):
+                digest.update(chunk)
+        metadata['model_sha256'] = digest.hexdigest()
+        metadata['artifact_bytes'] = staged_model.stat().st_size
+        if len(json.dumps(metadata).encode('utf-8')) > 256 * 1024:
+            raise ValueError('Runtime metadata exceeds loader size limit')
         staged_metadata.write_text(json.dumps(metadata, indent=2) + "\n", encoding="utf-8")
 
         if force:

@@ -1,5 +1,9 @@
 # Network Packet Sniffer — Master Project Audit
 
+> Historical audit of earlier revisions. TCP reconstruction, stream-aware
+> interpretation and feature-branch Python 3.11 CI have since been added;
+> see [project status](project_status.md) for current information.
+
 ## Phase 5.1 hardening update (2026-09-28)
 
 The follow-up local hardening pass corrected strict runtime model validation,

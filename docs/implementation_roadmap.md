@@ -1,6 +1,10 @@
 # Implementation Roadmap — Network Packet Sniffer
 
-This is a proposed roadmap, not a claim that future features have already been implemented.
+This is a historical proposed roadmap. Bounded TCP reconstruction, stream-aware
+HTTP/TLS interpretation, forensic correlation, runtime AI preparation and
+evaluation infrastructure, and several analyst refinements have since been
+implemented. See [project status](project_status.md) for current gaps; this
+document's original sequencing and release-gate instructions are historical.
 
 ## Priority 0 — Close the current release gate
 

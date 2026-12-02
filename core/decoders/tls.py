@@ -10,7 +10,7 @@ def _extract_sni(handshake_body):
     """Parse a bounded ClientHello body and return a hostname when present."""
     data = handshake_body
     pos = 0
-    if len(data) < 34:
+    if len(data) < 35:
         return None
     pos += 2 + 32
     session_len = data[pos]

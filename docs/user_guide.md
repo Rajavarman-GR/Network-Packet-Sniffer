@@ -31,7 +31,7 @@ On Windows, a configured Scapy/Npcap environment is required for interface disco
 - **Analyst** shows plugin-decoded application data and payload previews. For HTTP/TLS/DNS/FTP/ICMP, the exact output depends on what is visible in that individual packet.
 - **Technical / Raw** shows Scapy's layer/field tree. The Payload / Raw tab shows bounded ASCII and hex bytes.
 
-The interface does not reassemble TCP streams, correlate an entire session, or decrypt TLS. Split headers and application data may not be visible in one packet.
+The packet Decoder examines one packet. Investigation separately reconstructs bounded TCP streams and can interpret split HTTP headers and visible TLS handshakes. Gaps, truncation and missing retained packets limit the result; TLS is not decrypted. Open **TCP Streams** in Investigation to review stream status and packet references.
 
 ## PCAP workflow
 
@@ -55,7 +55,7 @@ Capture or load a PCAP
   → review the event timeline and Statistics report
 ```
 
-Use the AI label as a model output to prioritize inspection, not as a confirmed attack. Confidence is the estimator's maximum `predict_proba` class value when supported; it is not guaranteed calibrated. The risk score is a label-specific arithmetic display transformation, not a calibrated threat probability. Heuristic evidence describes observed patterns and may be false positive or incomplete.
+Use the AI label as a model output to prioritize inspection, not as a confirmed attack. Confidence is the predicted class's `predict_proba` value when supported; it is not guaranteed calibrated. The risk score is a label-specific arithmetic display transformation, not a calibrated threat probability. Heuristic evidence describes observed patterns and may be false positive or incomplete.
 
 ## Workspaces and controls
 

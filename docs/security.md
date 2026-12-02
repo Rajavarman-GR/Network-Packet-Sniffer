@@ -1,5 +1,11 @@
 # Application Security Review
 
+> Historical baseline (2 December 2026): public commit d7fa9c6 and Actions run
+> 40542043082 independently verified successful. All 158 baseline tests passed
+> locally on Python 3.14.4. See [baseline validation](baseline_validation.md).
+> Earlier dated measurements and reports below are historical.
+
+
 This is a source-based application security review and regression pass, not a
 formal penetration test. The application is passive: it captures or reads
 traffic and does not inject packets, scan hosts, or block traffic.
@@ -53,10 +59,12 @@ documented in `ai_architecture.md`.
 
 ## Known limitations
 
-- No cryptographic signature or model hash authenticates runtime artifacts.
+- Runtime artifacts with recorded hashes are checked for accidental replacement;
+  the hash does not authenticate an artifact when both it and metadata can be
+  modified. Legacy artifacts may omit the hash. No signature is verified.
 - Python's joblib deserializer is not a sandbox; do not load untrusted artifacts.
 - Local filesystem permissions and user-selected input/export paths remain the
   operator's responsibility.
-- Full interactive Tk workflows and live capture require a suitable desktop
-  and capture environment; headless unit tests do not prove them.
+- Focused desktop and loopback harnesses passed locally; they do not establish
+  coverage of every Tk workflow, capture driver, or operating system.
 - Packet metadata and payloads may contain private data even when logs do not.

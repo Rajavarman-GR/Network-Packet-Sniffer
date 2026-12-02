@@ -6,16 +6,18 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-import joblib
 from sklearn.metrics import classification_report
+from ai.model_loader import ModelLoader
 
 from training.train import load_dataset, MODEL_DIR
 
 
 def evaluate(dataset_path, model_dir=MODEL_DIR):
     features, labels = load_dataset(dataset_path)
-    model = joblib.load(Path(model_dir) / "threat_model.joblib")
-    predictions = model.predict(features)
+    loader = ModelLoader(Path(model_dir) / 'threat_model.joblib', Path(model_dir) / 'metadata.json')
+    if not loader.available:
+        raise ValueError(loader.error)
+    predictions = loader.model.predict(features)
     report = classification_report(labels, predictions, zero_division=0)
     print(report)
     return report

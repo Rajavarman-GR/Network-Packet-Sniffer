@@ -6,6 +6,7 @@ PCAP writing are setup work and are excluded from the reported stage timings.
 
 import argparse
 import json
+from importlib.metadata import version
 import platform
 import time
 import tracemalloc
@@ -32,6 +33,7 @@ from core.investigation import InvestigationEngine
 from core.packet_manager import PacketManager
 from core.parser import get_packet_metadata
 from core.pcap import iter_pcap_batches
+from core.reassembly import StreamManager
 
 
 def build_packets(count):
@@ -125,6 +127,27 @@ def benchmark_scale(count, pcap_batch_size=128, retention_limit=10000):
                                   "packet_objects_preallocated": True})
     measurements.append(retention_measurement)
 
+    # A separate TCP workload exercises 250 directional streams, ordered
+    # 16-byte segments and repeated connection keys. Packet setup is excluded.
+    tcp_packets = []
+    for index in range(count):
+        p = scapy_all.IP(src='192.0.2.1', dst='198.51.100.1') / scapy_all.TCP(
+            sport=10000+index%250, dport=80, seq=(index//250)*16, flags='A') / scapy_all.Raw(b'x'*16)
+        p.time = 1700000000 + index/1000
+        tcp_packets.append(p)
+    streams = StreamManager()
+    measurements.append(_measure('tcp_reassembly_250_streams', count, lambda: _run_each(
+        enumerate(tcp_packets), lambda item: streams.add(item[1],item[0]+1))))
+    tracemalloc.start()
+    memory_streams = StreamManager()
+    for index, p in enumerate(tcp_packets):
+        memory_streams.add(p,index+1)
+    _, stream_peak = tracemalloc.get_traced_memory()
+    tracemalloc.stop()
+    measurements[-1].update(buffered_payload_bytes=streams.buffered_bytes,
+        python_allocation_peak_bytes=stream_peak,
+        memory_scope='Separate replay; Python allocations only; packet objects preallocated; no snapshots or GUI')
+
     return {
         "packet_count": count,
         "measurements": measurements,
@@ -149,7 +172,9 @@ def main(argv=None):
         raise SystemExit("scales, batch size, and retention limit must be positive")
     results = [benchmark_scale(count, args.batch_size, args.retention_limit) for count in args.scales]
     print(json.dumps({"python": platform.python_version(), "platform": platform.platform(),
-                      "scapy": scapy.__version__, "results": results}, indent=2))
+                      "scapy": scapy.__version__,
+                      'dependencies': {name:version(name) for name in ('psutil','numpy','scikit-learn','joblib')},
+                      "results": results}, indent=2))
 
 
 if __name__ == "__main__":

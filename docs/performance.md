@@ -1,5 +1,37 @@
 # Performance baseline
 
+## Current feature branch measurement (2 December 2026)
+
+The corrected expiration and incremental accounting implementation completed
+all default scales on Windows 11, Python 3.14.4 and Scapy 2.7.0. Values below
+are elapsed seconds (single run). A second benchmark overlapped part of this
+run, so the timings are diagnostic and cannot support a speedup comparison.
+
+| Input packets | Parser | Decoder | Analysis | Flow | Investigation | PCAP read | Retention | TCP reassembly |
+|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 1,000 | 0.033 | 0.115 | 0.129 | 0.323 | 0.470 | 0.617 | 0.017 | 0.181 |
+| 10,000 | 0.802 | 3.058 | 3.320 | 7.748 | 13.969 | 7.703 | 0.177 | 1.957 |
+| 50,000 | 4.189 | 16.825 | 18.465 | 39.579 | 12.323* | 32.087 | 0.670 | 9.279 |
+
+*Investigation processed 10,000 retained records. TCP uses 250 synthetic
+directional streams with ordered 16-byte segments. Buffered payload was 16,000,
+160,000 and 800,000 bytes; separate `tracemalloc` replays peaked at 459,587,
+1,526,419 and 5,261,036 Python allocation bytes respectively. Preallocated
+packets, native memory, snapshots and GUI are excluded. The other workload is
+synthetic UDP, without loaded model inference. Setup and PCAP writing are not
+timed. These numbers do not represent real capture throughput, loss, total
+process memory or production performance. Repeat isolated runs on target hosts.
+
+The earlier interrupted invocation left no stderr or traceback and its exact
+failure cannot be determined. A subsequent full invocation with stderr visible
+and the final corrected run both exited successfully.
+
+> Historical baseline (2 December 2026): public commit d7fa9c6 and Actions run
+> 40542043082 independently verified successful. All 158 baseline tests passed
+> locally on Python 3.14.4. See [baseline validation](baseline_validation.md).
+> Earlier dated measurements and reports below are historical.
+
+
 Run the offline synthetic benchmark from the repository root:
 
 ```powershell
