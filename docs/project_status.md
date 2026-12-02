@@ -1,5 +1,7 @@
 # Project status
 
+V3.1 stabilization is implemented on the feature branch. The local full suite passed 213 tests, the desktop harness passed nine checks, and Windows loopback capture passed. Capture startup, diagnostics, packet explanations, AI failure states, and minimum-size GUI layout were refined. This is a **local release candidate**; physical-interface and cross-platform capture validation and independent runtime-model evaluation remain open before public release. See [V3.1 report](v3_1_stabilization_report.md).
+
 V3 work on `feature/v3-ai-first-modern-ui` adds packet-first interpretation, sidebar navigation, an AI Intelligence workspace, bounded table display, real-data dashboard charts, flow explanation, and rolling behavioral heuristics. The full suite passed 203 tests in the restored `.venv` environment after those changes; the [V3 report](v3_implementation_report.md) records current validation and limitations. Historical results below refer to earlier commits.
 
 The feature branch implements baseline validation, GUI responsibility extraction, bounded TCP reconstruction, forensic correlation, and runtime AI preparation and evaluation described in the [implementation report](implementation_report.md). The tool is a passive analysis workbench, not a production IDS/IPS.

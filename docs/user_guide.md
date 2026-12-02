@@ -80,6 +80,8 @@ Settings are saved as `config.json` at the repository root. Defaults are dark th
 ## Troubleshooting
 
 - **No interfaces / live capture fails:** verify Scapy can discover interfaces and that Npcap/libpcap is installed and permitted. Choose a valid interface and check operating-system capture permissions.
+- **Capture takes time to start:** the interface opens in a background worker. The Start button stays disabled until startup finishes; Stop cancels a pending start. The error dialog describes likely causes and can expand technical details.
+- **AI failed or unscored:** a failed prediction and a skipped queue item are distinct from an unavailable model and from a completed prediction. Inspect the AI Intelligence counts; no label is inferred for these records.
 - **AI unavailable:** the repository does not contain a runtime model artifact. Install only a model and metadata generated for the exact 23-feature schema from a trusted source.
 - **PCAP rejected:** verify it is a readable PCAP supported by Scapy. A malformed file reports an error; packets from already completed batches remain available.
 - **No application decode:** the protocol may not have a plugin, payload may be encrypted, or fields may be split across packets. Review generic fields and payload preview.

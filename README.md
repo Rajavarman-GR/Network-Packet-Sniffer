@@ -56,11 +56,11 @@ python -m compileall -q .
 git diff --check
 ```
 
-Tests use synthetic packets and fixtures. On Windows use `.venv\Scripts\python.exe` after installing requirements. The optional [desktop](benchmarks/validate_desktop.py) and [loopback](benchmarks/validate_loopback_capture.py) harnesses require a suitable display and capture environment. See [testing](docs/testing.md), [performance](docs/performance.md), and the [V3 implementation report](docs/v3_implementation_report.md) for dated results and scope.
+Tests use synthetic packets and fixtures. On Windows use `.venv\Scripts\python.exe` after installing requirements. The optional [desktop](benchmarks/validate_desktop.py), [loopback](benchmarks/validate_loopback_capture.py), [GUI benchmark](benchmarks/benchmark_gui_table.py), and [visual audit](benchmarks/capture_visual_audit.py) harnesses require their respective display or capture environment. The V3.1 local run passed 213 tests and nine desktop checks; see [the stabilization report](docs/v3_1_stabilization_report.md) for results, scope, and release decision.
 
 ## Limitations and roadmap
 
-Investigation only covers retained packets; queue pressure, packet loss, incomplete captures and stream limits can omit evidence. Reassembly does not implement IP fragment reassembly, endpoint/ACK emulation or TLS decryption; HTTP/TLS interpretation is limited and encrypted content remains encrypted. The interface is not a persistent case-management system. No verified application screenshots are currently included in the repository.
+Investigation only covers retained packets; queue pressure, packet loss, incomplete captures and stream limits can omit evidence. Reassembly does not implement IP fragment reassembly, endpoint/ACK emulation or TLS decryption; HTTP/TLS interpretation is limited and encrypted content remains encrypted. The interface is not a persistent case-management system. Verified [Dashboard](screenshots/v3-1-final-dashboard.png) and [minimum-size Packet Explorer](screenshots/v3-1-final-packets-light-minimum.png) screenshots show the application on Windows with synthetic packets.
 
 Future work includes independent labeled runtime evaluation, broader platform and driver validation, isolated repeatable performance measurements, and UNSW PCAP scoring only after a defensible feature mapping exists. See [project status](docs/project_status.md) and the [roadmap](docs/implementation_roadmap.md).
 

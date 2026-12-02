@@ -1,5 +1,16 @@
 # Testing and validation
 
+## V3.1 current local result (2 December 2026)
+
+Windows Python 3.14.4 in `.venv` passed **213 unit tests** and nine desktop integration checks with zero Tk callback errors. Npcap loopback capture and a real GUI loopback transaction also passed. The managed sandbox blocks temporary fixture writes and Scapy interface discovery; execute those validations in an ordinary writable environment. See [V3.1 stabilization](v3_1_stabilization_report.md) for the exact scope and release decision.
+
+```powershell
+.\.venv\Scripts\python.exe -m unittest discover -s tests -t . -q
+.\.venv\Scripts\python.exe -m benchmarks.validate_desktop
+.\.venv\Scripts\python.exe -m benchmarks.validate_loopback_capture
+.\.venv\Scripts\python.exe -m benchmarks.benchmark_gui_table
+```
+
 V3 local environment (2 December 2026): Windows Python 3.14.4 with the repository `.venv`, Scapy 2.7 and scikit-learn 1.9.1. The global `python` lacked scikit-learn. In the managed filesystem sandbox, attempts to write inside freshly created temporary directories raised `PermissionError`, so fixture tests required filesystem escalation. With the existing assertions unchanged, the complete suite passed 196 tests before the V3 GUI/heuristic workstream and 203 tests afterward. The desktop harness passed eight integrated checks with zero Tk callback errors. See [V3 audit](v3_debug_audit.md) for reproduction and separation of environment failures.
 
 The normal commands below remain the reproducible path in an ordinary writable environment. On Windows use `.venv\Scripts\python.exe` explicitly. The desktop harness uses synthetic offline PCAPs and a temporary classifier. Its passing result does not validate real detector accuracy or live capture drivers.

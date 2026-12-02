@@ -1,5 +1,7 @@
 # Application Security Review
 
+V3.1 capture diagnostics expose driver/permission/filter failures with expandable technical detail. A failed or skipped AI prediction is reported as such; it does not become a benign or malicious label. Capture startup cancellation and worker shutdown were exercised in the desktop harness. The tested live path was Windows Npcap loopback; physical adapters and other hosts remain release checks.
+
 > Historical baseline (2 December 2026): public commit d7fa9c6 and Actions run
 > 40542043082 independently verified successful. All 158 baseline tests passed
 > locally on Python 3.14.4. See [baseline validation](baseline_validation.md).

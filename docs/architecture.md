@@ -1,5 +1,7 @@
 # System architecture
 
+V3.1 runs capture startup in a worker and returns its outcome through a bounded queue to Tk. Stop can cancel startup, and shutdown waits briefly for capture workers. PCAP, investigation, and optional AI work remain separate from Tk callbacks. The inspector is sized to remain readable at the 1000x600 window minimum. See [V3.1 stabilization](v3_1_stabilization_report.md) for validation.
+
 Network Packet Sniffer is a passive Tkinter desktop application. Scapy handles live capture and PCAP input; psutil supports interface enumeration. A bounded capture queue and streamed PCAP batches feed packet metadata and bounded retention on the Tk event loop. Capture callbacks and workers communicate through queues; Tk owns widget updates.
 
 The GUI is organized into responsibility mixins under `gui/`: menu, toolbar, table, details, statistics, investigation and status presentation, with `app_controller.py` coordinating capture, PCAP, AI and investigation workers. `main_window.py` initializes and composes them. This extraction preserves existing callbacks but still shares application-host state; see [GUI refactoring](gui_refactoring.md).
