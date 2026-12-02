@@ -36,6 +36,8 @@ Byte caps are payload accounting, not total process RSS. Python objects,
 references and snapshot copies add bounded overhead. A single incoming Scapy
 packet is already materialized by the caller. Cancellation is checked before
 each insertion. Timestamps advance a monotonic capture watermark for expiry.
+Retained payload bytes are tracked incrementally; retirement preserves the
+count and removal of completed connections subtracts their retained bytes.
 
 HTTP interpretation covers the first HTTP/1.x header block and declared body
 incompleteness. It does not frame pipelined/chunked messages. TLS inspection

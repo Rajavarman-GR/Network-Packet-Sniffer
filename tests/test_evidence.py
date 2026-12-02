@@ -53,3 +53,11 @@ class EvidenceTests(unittest.TestCase):
     def test_no_fabricated_packet_ids(self):
         with self.assertRaisesRegex(ValueError, 'source packet IDs'):
             InvestigationEngine().analyze([{'packet': packet(1)}])
+
+    def test_real_pcap_decimal_timestamps_export_as_numbers(self):
+        from scapy.utils import EDecimal
+        records = self.records()
+        records[0]['packet'].time = EDecimal('123.456789')
+        report = InvestigationEngine().analyze(records)
+        decoded = json.loads(build_export(report))
+        self.assertEqual(123.456789, decoded['evidence'][0]['timestamp'])

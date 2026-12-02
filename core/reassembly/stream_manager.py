@@ -18,11 +18,16 @@ class StreamManager:
         self.watermark = 0.0
         self.discarded_connections = self.malformed_packets = 0
         self.cancelled = False
+        self._buffered_bytes = 0
 
     @property
     def buffered_bytes(self):
-        return sum(s.byte_count for c in list(self.active.values()) + list(self.completed)
-                   for s in c['streams'].values())
+        return self._buffered_bytes
+
+    def _discard_completed(self):
+        connection = self.completed.popleft()
+        self._buffered_bytes -= sum(s.byte_count for s in connection['streams'].values())
+        self.discarded_connections += 1
 
     def _retire(self, key, reason):
         connection = self.active.pop(key)
@@ -30,8 +35,7 @@ class StreamManager:
             if reason:
                 stream.properties.add(reason)
         if len(self.completed) >= self.limits.max_completed:
-            self.completed.popleft()
-            self.discarded_connections += 1
+            self._discard_completed()
         self.completed.append(connection)
 
     def expire(self, timestamp):
@@ -97,10 +101,11 @@ class StreamManager:
         # Completed records count against the same payload budget. Drop oldest
         # completed data before truncating the current stream.
         while self.completed and self.buffered_bytes + len(payload) > self.limits.max_total_bytes:
-            self.completed.popleft()
-            self.discarded_connections += 1
+            self._discard_completed()
         budget = max(0, self.limits.max_total_bytes - self.buffered_bytes)
+        before = stream.byte_count
         stream.insert(seq, payload, flags, packet_id, now, budget)
+        self._buffered_bytes += stream.byte_count - before
         if flags & 4 or (len(connection['streams']) == 2 and
                          all(s.fin_end is not None for s in connection['streams'].values())):
             self._retire(key, 'RESET' if flags & 4 else None)

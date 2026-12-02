@@ -1,48 +1,19 @@
 import queue
 import uuid
 import threading
-import time
 import tkinter as tk
-from tkinter import ttk, filedialog, messagebox
+from tkinter import ttk
 
-import scapy.all as scapy
 
 from ai.detector import ThreatDetector
-from ai.feature_extractor import extract_features
 from ai.flow_tracker import FlowTracker
-from core.decoder import decode_packet
-from core.explanations import explain_protocol
-from gui.presentation import EMPTY_STATES, dashboard_model, decoder_view_model, investigation_groups, operation_label
-from core.filter_engine import build_bpf_filter
 from core.investigation import InvestigationEngine
-from core.interfaces import get_network_interfaces, resolve_scapy_interface
 from core.packet_manager import PacketManager
-from core.pcap import iter_pcap_batches
-from core.parser import get_packet_metadata, get_payload_preview, matches_display_filter, packet_length
 from core.sniffer import PacketSniffer
-from core.worker_queue import put_until_stopped
 from gui.settings_dialog import SettingsDialog
 from utils.config import load_config
-from utils.logger import log_error, log_warning
-from utils.constants import (
-    DARK_BG,
-    HEADER_BG,
-    PANEL_BG,
-    TABLE_BG,
-    PRIMARY,
-    SUCCESS,
-    ERROR,
-    WARNING,
-    WINDOW_WIDTH,
-    WINDOW_HEIGHT,
-)
+from utils.constants import DARK_BG, HEADER_BG, PANEL_BG, TABLE_BG, PRIMARY, WINDOW_WIDTH, WINDOW_HEIGHT
 from utils.theme import FONT_FAMILY, SIZES, apply_tk_theme, get_tokens
-from utils.validator import (
-    validate_export_filename,
-    validate_interface,
-    validate_protocol,
-)
-
 
 
 from gui.menu import MenuMixin
@@ -153,7 +124,6 @@ class PacketSnifferApp(MenuMixin, ToolbarMixin, PacketTableMixin, DetailsPanelMi
         )
 
 
-
     def create_header(self):
         self.header = tk.Frame(self.root, bg=HEADER_BG, height=70)
         header = self.header
@@ -211,25 +181,6 @@ class PacketSnifferApp(MenuMixin, ToolbarMixin, PacketTableMixin, DetailsPanelMi
         self.create_investigation_views()
 
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
     def apply_theme(self):
         theme = self.config.get("theme", "dark")
         tokens = get_tokens(theme)
@@ -252,44 +203,6 @@ class PacketSnifferApp(MenuMixin, ToolbarMixin, PacketTableMixin, DetailsPanelMi
                 pass
         self.packet_table.tag_configure("AI_SUSPICIOUS", foreground=tokens["warning"])
         self.packet_table.tag_configure("AI_HIGH_RISK", foreground=tokens["danger"])
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-    # --------------------------------------------------
-
-
-
-
-
-
-
-
 
 
 

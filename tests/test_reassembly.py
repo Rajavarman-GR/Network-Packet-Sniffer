@@ -24,6 +24,8 @@ class ReassemblyTests(unittest.TestCase):
         for i, p in enumerate(segments):
             manager.add(p, i+1)
             self.assertLessEqual(manager.buffered_bytes, manager.limits.max_total_bytes)
+            self.assertEqual(manager.buffered_bytes, sum(s.byte_count for c in
+                list(manager.active.values()) + list(manager.completed) for s in c['streams'].values()))
         return manager, manager.snapshots()[0]
 
     def test_ordered_fin_and_packet_associations(self):
@@ -83,6 +85,35 @@ class ReassemblyTests(unittest.TestCase):
         m.add(p, 2)
         self.assertEqual(1, len(m.active))
         self.assertIn('EVICTED', m.snapshots()[0]['properties'])
+
+    def test_accounting_across_lifetimes_and_cancellation(self):
+        m = StreamManager(ReassemblyLimits(max_connections=1, max_completed=1,
+                                           max_total_bytes=5, inactive_seconds=1))
+        def check(expected):
+            actual = sum(s.byte_count for c in list(m.active.values()) + list(m.completed)
+                         for s in c['streams'].values())
+            self.assertEqual(expected, m.buffered_bytes)
+            self.assertEqual(actual, m.buffered_bytes)
+
+        m.add(packet(1, b'abc'), 1, timestamp=100); check(3)
+        m.add(packet(2, b'bc'), 2, timestamp=100); check(3)
+        m.add(packet(4, b'de', flags='R'), 3, timestamp=100); check(5)
+        m.add(packet(10, b'xy'), 4, timestamp=100); check(2)
+        event = threading.Event(); event.set()
+        m.add(packet(12, b'z'), 5, timestamp=100, cancel_event=event); check(2)
+        m.expire(102); check(2)
+        other = packet(1, b'123'); other[TCP].sport = 123
+        m.add(other, 6, timestamp=102); check(5)
+        third = packet(1, b'k'); third[TCP].sport = 124
+        m.add(third, 7, timestamp=102); check(4)
+
+    def test_expiration_is_not_delayed_by_recent_sweep(self):
+        m = StreamManager(ReassemblyLimits(inactive_seconds=1))
+        m.add(packet(1, b'a'), 1, timestamp=100)
+        other = packet(1); other[TCP].sport = 123
+        m.add(other, 2, timestamp=100.8)
+        m.add(packet(2, b'b'), 3, timestamp=101.1)
+        self.assertEqual(2, len([s for s in m.snapshots() if s['source'][1] == 10000]))
 
     def test_byte_output_segment_and_reference_limits(self):
         _, s = self.assemble([packet(1, b'abcdef'), packet(7, b'gh')], max_stream_bytes=4, max_total_bytes=4,

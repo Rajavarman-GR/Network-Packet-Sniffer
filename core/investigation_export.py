@@ -12,6 +12,8 @@ def build_export(report, max_bytes=4 * 1024 * 1024):
         evidence.append({k: item.get(k) for k in ('evidence_id', 'source_id', 'category',
             'origin', 'packet_ids', 'stream_ids', 'connection_ids', 'stream_id', 'connection_id',
             'timestamp', 'first_timestamp', 'last_timestamp', 'protocol', 'properties', 'explanation')})
+        if item.get('category') == 'ai_prediction':
+            evidence[-1].update({k:item.get(k) for k in ('label','confidence','model_version')})
     streams = [{k: s.get(k) for k in ('stream_id', 'connection_id', 'source', 'destination',
         'packet_ids', 'properties', 'gaps', 'buffered_bytes', 'retransmissions', 'conflicts',
         'first_timestamp', 'last_timestamp')} for s in report.get('streams', ())]

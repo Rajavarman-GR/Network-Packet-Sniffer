@@ -1,6 +1,7 @@
 """Traceable retained-window evidence without additional packet payload copies."""
 import hashlib
 import json
+import math
 
 from core.reassembly.protocols import decode_stream
 
@@ -23,11 +24,19 @@ def correlate(report, manager, source_id, cancelled=False, omitted_records=0):
     for analysis in report['analyses']:
         pid = analysis['packet_id']
         related = packet_streams.get(str(pid), [])
+        try:
+            timestamp = float(analysis['timestamp'])
+            if not math.isfinite(timestamp):
+                timestamp = None
+        except (ValueError, TypeError, OverflowError):
+            timestamp = None
         item = dict(evidence_id=evidence_id(source_id, 'packet_fact', [pid]),
             source_id=source_id, category='packet_fact', packet_ids=[pid],
             stream_ids=related, connection_ids=sorted({stream_connections[s] for s in related}),
-            timestamp=analysis['timestamp'], origin='core.analysis',
+            timestamp=timestamp, origin='core.analysis',
             protocol=analysis['metadata'].get('protocol'),
+            source=analysis['metadata'].get('src'), destination=analysis['metadata'].get('dst'),
+            source_port=analysis['metadata'].get('sport'), destination_port=analysis['metadata'].get('dport'),
             explanation='Captured packet metadata; retained window only.')
         evidence.append(item)
         packet_evidence[str(pid)] = item['evidence_id']
@@ -39,6 +48,9 @@ def correlate(report, manager, source_id, cancelled=False, omitted_records=0):
         finding.update(evidence_id=eid, category=category, source_id=source_id,
             packet_ids=[pid], stream_ids=related,
             connection_ids=sorted({stream_connections[s] for s in related}))
+        if category == 'ai_prediction':
+            finding.update(label=finding['details'].get('label'), confidence=finding['details'].get('confidence'),
+                           model_version=finding['details'].get('model_version'))
         evidence.append({**finding, 'origin': 'runtime_model' if category == 'ai_prediction' else 'packet_decoder',
                          'explanation': 'Observation, not confirmation of malicious activity.'})
     observations = []

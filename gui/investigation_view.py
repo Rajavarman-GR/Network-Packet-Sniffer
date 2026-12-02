@@ -183,7 +183,7 @@ class InvestigationViewMixin:
             try:
                 export_investigation(self.investigation_data, path)
                 self.status.config(text='Investigation summary exported; sensitive payload fields omitted.')
-            except (OSError, ValueError) as exc:
+            except (OSError, ValueError, TypeError) as exc:
                 messagebox.showerror('Export summary', str(exc))
 
     def _jump_from_grouped_evidence(self, event=None):

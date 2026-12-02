@@ -1,0 +1,141 @@
+"""Explicit desktop integration harness using real Tk and synthetic offline PCAPs.
+
+Run with python -m benchmarks.validate_desktop on a host with Tk/display support.
+No live traffic is generated or captured by this harness.
+"""
+import json
+from pathlib import Path
+import tempfile
+import time
+import tkinter as tk
+from unittest.mock import patch
+
+import scapy.all as scapy
+import joblib
+from sklearn.dummy import DummyClassifier
+
+from ai.model_loader import ModelLoader
+from ai.detector import ThreatDetector
+from ai.feature_extractor import FEATURE_NAMES, FEATURE_SCHEMA_VERSION
+from gui.main_window import PacketSnifferApp
+
+
+def pump(root, predicate, timeout=20):
+    deadline = time.monotonic() + timeout
+    while not predicate():
+        if time.monotonic() > deadline:
+            raise TimeoutError('Desktop operation did not complete')
+        root.update()
+        time.sleep(.005)
+    root.update()
+
+
+def main():
+    failures, results = [], []
+    with tempfile.TemporaryDirectory(dir=Path.cwd(),prefix='.desktop-validation-') as temporary:
+        directory = Path(temporary)
+        root = tk.Tk()
+        root.withdraw()
+        root.report_callback_exception = lambda *error: failures.append(str(error))
+        app = PacketSnifferApp(root)
+        try:
+            assert app.ai_thread is None, 'Harness expects default runtime model to be absent'
+            assert len(app.workspace.tabs()) == 5
+            results.append('Startup without model; five actual Tk workspaces constructed')
+            first = b'GET /test HTTP/1.1\r\nHo'
+            packets = []
+            for seq, payload in ((1,first),(1+len(first),b'st: example.test\r\n\r\n'),(1,first)):
+                p=scapy.IP(src='192.0.2.1',dst='198.51.100.1')/scapy.TCP(sport=1234,dport=80,seq=seq,flags='A')/scapy.Raw(payload)
+                p.time=100+len(packets)
+                packets.append(p)
+            tls = b'\x16\x03\x03\x00\x04\x02\x00\x00\x00'
+            for seq,payload in ((1,tls[:3]),(4,tls[3:])):
+                p=scapy.IP(src='192.0.2.1',dst='198.51.100.1')/scapy.TCP(sport=1235,dport=443,seq=seq,flags='A')/scapy.Raw(payload)
+                p.time=100+len(packets)
+                packets.append(p)
+            for seq,payload in ((1,b'GET '),(10,b'HTTP/1.1\r\n\r\n')):
+                p=scapy.IP(src='192.0.2.1',dst='198.51.100.1')/scapy.TCP(sport=1236,dport=80,seq=seq,flags='A')/scapy.Raw(payload)
+                p.time=100+len(packets)
+                packets.append(p)
+            small=directory/'small.pcap';scapy.wrpcap(str(small),packets)
+            with patch('gui.app_controller.filedialog.askopenfilename',return_value=str(small)):
+                app.open_pcap()
+            pump(root,lambda:not app.io_busy and not app.investigation_busy)
+            assert app.packet_count == len(packets)
+            assert app.investigation_data['stream_observations'][0]['host']=='example.test'
+            assert app.investigation_data['streams'][0]['retransmissions']>0
+            assert app.evidence_tables['TCP Streams'].get_children()
+            assert any(o['protocol']=='TLS' for o in app.investigation_data['stream_observations'])
+            assert any('GAP_DETECTED' in s['properties'] for s in app.investigation_data['streams'])
+            results.append('PCAP worker, fragmented HTTP/TLS, gaps, retransmission, stream evidence rendering')
+            pid=app.packet_manager.records()[0]['id']
+            app._jump_to_packet(pid)
+            assert app.packet_table.selection()==(str(pid),)
+            assert 'Summary' in app.packet_details.get('1.0','end')
+            app.open_packet_decoder()
+            for child in root.winfo_children():
+                if isinstance(child,tk.Toplevel):child.destroy()
+            results.append('Evidence navigation, packet details, actual Decoder dialog creation')
+            app._apply_settings({**app.config,'theme':'light','max_packets':2000})
+            app._apply_settings({**app.config,'theme':'dark'})
+            export=directory/'summary.json'
+            with patch('tkinter.filedialog.asksaveasfilename',return_value=str(export)):
+                app.export_investigation_summary()
+            assert json.loads(export.read_text())['packet_count']==len(packets)
+            results.append('Settings/theme callbacks and privacy-minimized GUI JSON export')
+
+            large=directory/'large.pcap'
+            scapy.wrpcap(str(large),packets*1000)
+            with patch('gui.app_controller.filedialog.askopenfilename',return_value=str(large)):
+                app.open_pcap()
+            pump(root,lambda:app.packet_count>=128)
+            app.cancel_pcap_load()
+            pump(root,lambda:not app.io_busy and not app.investigation_busy,60)
+            assert 0<app.packet_count<len(packets)*1000
+            large.rename(directory/'cancelled.pcap')
+            results.append('Mid-load PCAP cancellation and reader handle release')
+            with patch('gui.app_controller.filedialog.askopenfilename',return_value=str(small)):
+                app.open_pcap()
+            pump(root,lambda:not app.io_busy and not app.investigation_busy)
+            assert app.packet_count==len(packets)
+            results.append('Second PCAP loading after cancellation')
+            app.analyze_retained_packets()
+            app.on_closing()
+            for worker_name in ('_pcap_thread','_investigation_thread'):
+                worker=getattr(app,worker_name,None)
+                if worker:worker.join(2)
+                assert not worker or not worker.is_alive()
+            assert not failures, failures
+            results.append('Close with active investigation; worker exit; no Tk callback errors')
+        finally:
+            if not app._closing:app.on_closing()
+        # Temporary trusted synthetic classifier validates the real AI queues
+        # without installing or claiming a useful production detector.
+        model = DummyClassifier(strategy='most_frequent').fit([[0.]*23,[1.]*23],['BENIGN','SUSPICIOUS'])
+        model_path=directory/'fixture.joblib';joblib.dump(model,model_path)
+        metadata=directory/'fixture.json'
+        metadata.write_text(json.dumps(dict(model_name='synthetic-widget-fixture',model_version='test',
+            feature_schema_version=FEATURE_SCHEMA_VERSION,features=list(FEATURE_NAMES),classes=list(model.classes_))))
+        loader=ModelLoader(model_path,metadata)
+        assert loader.available,loader.error
+        root=tk.Tk();root.withdraw()
+        root.report_callback_exception=lambda *error:failures.append(str(error))
+        with patch('gui.main_window.ThreatDetector',return_value=ThreatDetector(loader)):
+            app=PacketSnifferApp(root)
+        try:
+            app._process_packet(packets[0])
+            record=app.packet_manager.records()[0]
+            pump(root,lambda:record.get('ai_result') is not None)
+            assert record['ai_result']['available']
+            for _ in range(100):app._process_packet(packets[0],refresh=False,update_stats=False)
+            app.on_closing()
+            app.ai_thread.join(2)
+            assert not app.ai_thread.is_alive()
+            assert not failures,failures
+            results.append('Trusted temporary 23-feature classifier through real AI queues; close with AI work pending')
+        finally:
+            if not app._closing:app.on_closing()
+    print(json.dumps({'passed':results,'callback_errors':failures},indent=2))
+
+
+if __name__=='__main__':main()

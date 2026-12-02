@@ -42,6 +42,44 @@ class _DelayedAsyncSniffer:
 
 
 class PacketSnifferLifecycleTests(unittest.TestCase):
+    def test_timed_out_start_is_stopped_when_capture_becomes_ready(self):
+        class LateReady(_DelayedAsyncSniffer):
+            def __init__(self, **kwargs):
+                super().__init__(**kwargs)
+                self.started_callback = kwargs['started_callback']
+
+            def start(self):
+                def run():
+                    self.running = True
+                    self.ready_gate.wait(2)
+                    self.continue_sniff = True
+                    self.started_callback()
+                    self.stopped.wait(2)
+                    self.running = False
+                self.thread = threading.Thread(target=run, daemon=True)
+                self.thread.start()
+
+            def stop(self, join=True):
+                self.stopped.set()
+                if join:
+                    self.thread.join(1)
+
+        sniffer = PacketSniffer(readiness_timeout=.01)
+        with patch('core.sniffer.scapy.AsyncSniffer', LateReady):
+            with self.assertRaises(TimeoutError):
+                sniffer.start('test-interface', lambda packet: None)
+            capture = sniffer.sniffer
+            try:
+                self.assertFalse(sniffer.start('test-interface', lambda packet: None))
+                capture.ready_gate.set()
+                capture.thread.join(1)
+                self.assertTrue(capture.stopped.is_set())
+                self.assertFalse(capture.thread.is_alive())
+            finally:
+                capture.ready_gate.set()
+                capture.stopped.set()
+                capture.thread.join(1)
+
     def test_start_waits_for_capture_readiness_before_immediate_stop(self):
         sniffer = PacketSniffer()
         errors = []

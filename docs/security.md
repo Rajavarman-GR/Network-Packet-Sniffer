@@ -59,7 +59,9 @@ documented in `ai_architecture.md`.
 
 ## Known limitations
 
-- No cryptographic signature or model hash authenticates runtime artifacts.
+- Runtime artifacts with recorded hashes are checked for accidental replacement;
+  the hash does not authenticate an artifact when both it and metadata can be
+  modified. Legacy artifacts may omit the hash. No signature is verified.
 - Python's joblib deserializer is not a sandbox; do not load untrusted artifacts.
 - Local filesystem permissions and user-selected input/export paths remain the
   operator's responsibility.
