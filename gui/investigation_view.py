@@ -204,6 +204,13 @@ class InvestigationViewMixin:
             self.search_keyword = ""
             self.display_filter = "ALL"
             self._refresh_packet_table()
+        if not self.packet_table.exists(iid):
+            row = self.packet_manager.get(iid)
+            if row is not None:
+                visible = self.packet_table.get_children()
+                if visible:
+                    self.packet_table.delete(visible[0])
+                self.packet_table.insert("", "end", iid=iid, values=self._row_values(row), tags=self._row_tags(row))
         if self.packet_table.exists(iid):
             self.workspace.select(self.packet_view)
             self.packet_table.selection_set(iid)

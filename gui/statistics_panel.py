@@ -80,6 +80,8 @@ class StatisticsMixin:
                 self.bandwidth.config(text=f"Bandwidth : {kbps:.1f} KB/s")
         self._refresh_statistics_report()
         self._update_overview()
+        if hasattr(self, "_update_ai_workspace"):
+            self._update_ai_workspace()
 
     def create_overview(self):
         tk.Label(self.overview_view, text="Traffic at a glance", bg=PANEL_BG, fg="white",

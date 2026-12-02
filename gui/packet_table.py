@@ -9,6 +9,9 @@ application controller. Callback names remain compatible with the original UI.
 import tkinter as tk
 from tkinter import ttk, filedialog, messagebox
 from core.parser import get_packet_metadata, get_payload_preview, matches_display_filter, packet_length
+from core.explanations import PROTOCOL_EXPLANATIONS
+
+MAX_VISIBLE_PACKET_ROWS = 2000
 from utils.constants import (
     DARK_BG,
     HEADER_BG,
@@ -60,12 +63,13 @@ class PacketTableMixin:
         )
         self.result_label.pack(fill="x", padx=15, pady=(4, 0))
 
-        columns = ("Time", "Source", "Destination", "Protocol", "Src Port", "Dst Port", "Length", "AI")
+        columns = ("#", "Time", "Source", "Destination", "Protocol", "Src Port", "Dst Port", "Length", "AI", "Activity")
         table_frame = tk.Frame(self.left_panel, bg=PANEL_BG)
         table_frame.pack(fill="both", expand=True, padx=10, pady=6)
         self.packet_table = ttk.Treeview(table_frame, columns=columns, show="headings")
 
         widths = {
+            "#": 70,
             "Time": 120,
             "Source": 220,
             "Destination": 220,
@@ -74,6 +78,7 @@ class PacketTableMixin:
             "Dst Port": 80,
             "Length": 80,
             "AI": 100,
+            "Activity": 240,
         }
 
         for col in columns:
@@ -103,10 +108,10 @@ class PacketTableMixin:
         table_frame.grid_columnconfigure(0, weight=1)
 
     def _insert_packet_row(self, row):
-        values = (
-            row["timestamp"], row["src"], row["dst"], row["protocol"],
-            row["sport"], row["dport"], row["length"], self._ai_label(row),
-        )
+        values = self._row_values(row)
+        visible = self.packet_table.get_children()
+        if len(visible) >= MAX_VISIBLE_PACKET_ROWS:
+            self.packet_table.delete(visible[0])
         position = "end"
         if self.current_sort_col:
             new_value = self._sort_value(row, self.current_sort_col)
@@ -123,6 +128,12 @@ class PacketTableMixin:
             self.packet_table.yview_moveto(1)
         self._update_result_label(len(self.packet_table.get_children()))
 
+    def _row_values(self, row):
+        protocol = row.get("protocol", "OTHER")
+        activity = PROTOCOL_EXPLANATIONS.get(protocol, ("", "Protocol details available in the inspector."))[1]
+        return (row["id"], row["timestamp"], row["src"], row["dst"], protocol,
+                row["sport"], row["dport"], row["length"], self._ai_label(row), activity)
+
     def _refresh_packet_table(self):
         for item in self.packet_table.get_children():
             self.packet_table.delete(item)
@@ -135,22 +146,12 @@ class PacketTableMixin:
                 reverse=self.current_sort_desc,
             )
 
-        for row in rows:
-            values = (
-                row["timestamp"],
-                row["src"],
-                row["dst"],
-                row["protocol"],
-                row["sport"],
-                row["dport"],
-                row["length"],
-                self._ai_label(row),
-            )
-            self.packet_table.insert("", "end", iid=str(row["id"]), values=values, tags=self._row_tags(row))
+        for row in rows[-MAX_VISIBLE_PACKET_ROWS:]:
+            self.packet_table.insert("", "end", iid=str(row["id"]), values=self._row_values(row), tags=self._row_tags(row))
 
         if self.config.get("auto_scroll", True):
             self.packet_table.yview_moveto(1)
-        self._update_result_label(len(rows))
+        self._update_result_label(min(len(rows), MAX_VISIBLE_PACKET_ROWS))
 
     @staticmethod
     def _ai_label(row):
@@ -181,7 +182,7 @@ class PacketTableMixin:
         elif not visible_count:
             text = "No packets match your current display filter."
         else:
-            text = f"Showing {visible_count:,} of {retained:,} retained packets"
+            text = f"Showing {visible_count:,} recent matching packets of {retained:,} retained (table limit: {MAX_VISIBLE_PACKET_ROWS:,})"
         self.result_label.config(text=text)
 
     def _visible_records(self):
@@ -214,6 +215,7 @@ class PacketTableMixin:
 
     def _sort_value(self, row, column_name):
         value = {
+            "#": row["id"],
             "Time": row["timestamp"],
             "Source": row["src"],
             "Destination": row["dst"],
@@ -221,9 +223,11 @@ class PacketTableMixin:
             "Src Port": row["sport"],
             "Dst Port": row["dport"],
             "Length": row["length"],
+            "AI": self._ai_label(row),
+            "Activity": PROTOCOL_EXPLANATIONS.get(row.get("protocol"), ("", ""))[1],
         }.get(column_name, "")
 
-        if column_name in {"Src Port", "Dst Port", "Length"}:
+        if column_name in {"#", "Src Port", "Dst Port", "Length"}:
             try:
                 return int(value)
             except (TypeError, ValueError):

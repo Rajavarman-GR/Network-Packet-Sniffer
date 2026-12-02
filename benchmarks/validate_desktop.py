@@ -10,7 +10,12 @@ import time
 import tkinter as tk
 from unittest.mock import patch
 
+import scapy.main
+scapy.main.SCAPY_CACHE_FOLDER = None
+import scapy.config
+scapy.config._set_conf_sockets = lambda: None
 import scapy.all as scapy
+scapy.conf.ifaces.reload = lambda: None
 import joblib
 from sklearn.dummy import DummyClassifier
 
@@ -40,8 +45,9 @@ def main():
         app = PacketSnifferApp(root)
         try:
             assert app.ai_thread is None, 'Harness expects default runtime model to be absent'
-            assert len(app.workspace.tabs()) == 5
-            results.append('Startup without model; five actual Tk workspaces constructed')
+            assert len(app.workspace.tabs()) == 6
+            assert app.ai_description.cget('text').startswith('ML Model: Not configured')
+            results.append('Startup without model; six actual Tk workspaces constructed')
             first = b'GET /test HTTP/1.1\r\nHo'
             packets = []
             for seq, payload in ((1,first),(1+len(first),b'st: example.test\r\n\r\n'),(1,first)):
@@ -71,7 +77,7 @@ def main():
             pid=app.packet_manager.records()[0]['id']
             app._jump_to_packet(pid)
             assert app.packet_table.selection()==(str(pid),)
-            assert 'Summary' in app.packet_details.get('1.0','end')
+            assert 'WHAT IS THIS PACKET?' in app.packet_details.get('1.0','end')
             app.open_packet_decoder()
             for child in root.winfo_children():
                 if isinstance(child,tk.Toplevel):child.destroy()

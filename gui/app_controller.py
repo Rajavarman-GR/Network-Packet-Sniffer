@@ -279,6 +279,10 @@ class AppControllerMixin:
                 self.ai_queue.put_nowait((record["id"], packet, metadata))
             except queue.Full:
                 log_warning("AI queue full; skipping threat analysis for a packet")
+                record["ai_result"] = {"available": False, "label": "UNSCORED", "confidence": None,
+                                       "risk_score": None, "model_version": None, "reason": "AI queue saturated"}
+                if self.packet_table.exists(str(record["id"])):
+                    self.packet_table.set(str(record["id"]), "AI", "Unscored")
 
     def _append_packet_row(self, packet, metadata, refresh=True, update_stats=True):
         counters = {
@@ -296,6 +300,13 @@ class AppControllerMixin:
             self.other_count += 1
 
         record, evicted = self.packet_manager.add(packet, metadata)
+        flags = None
+        try:
+            if packet is not None and packet.haslayer(scapy.TCP):
+                flags = str(packet[scapy.TCP].flags)
+        except (AttributeError, IndexError, ValueError):
+            pass
+        record["heuristic_findings"] = self.behavioral_heuristics.observe(metadata, getattr(packet, "time", None), flags)
         record["ai_result"] = None if self.threat_detector.is_available() else {
             "available": False,
             "label": "UNAVAILABLE",
@@ -456,6 +467,7 @@ class AppControllerMixin:
         self.bandwidth_bytes = 0
         self.bandwidth_start_time = None
         self.packet_manager.clear()
+        self.behavioral_heuristics.clear()
         self.investigation_engine.max_records = self.max_packets
         self.investigation_generation += 1
         self.investigation_cancel_event.set()
@@ -478,7 +490,9 @@ class AppControllerMixin:
                 self.ai_result_queue.get_nowait()
             except queue.Empty:
                 break
+        self.packet_details.configure(state="normal")
         self.packet_details.delete("1.0", "end")
+        self.packet_details.configure(state="disabled")
         self._refresh_packet_table()
         self._update_statistics()
         self._set_operation_state("idle", "new capture prepared")

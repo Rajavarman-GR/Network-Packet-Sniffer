@@ -38,7 +38,9 @@ def interpret_packet(row, decoded=None, mode="Beginner"):
         summary = f"A {protocol} packet was observed. {description}"
         guidance = "Inspect related packets and the conversation before drawing conclusions."
     findings = decoded.get("security_findings")
-    findings = findings if isinstance(findings, list) else []
+    findings = list(findings) if isinstance(findings, list) else []
+    if isinstance(row.get("heuristic_findings"), list):
+        findings.extend(row["heuristic_findings"])
     prediction = row.get("ai_result") or {}
     if prediction.get("available"):
         ml = f"Model prediction: {prediction.get('label', 'unknown')} (model output, not a confirmed incident)."
