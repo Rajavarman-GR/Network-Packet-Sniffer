@@ -12,8 +12,8 @@ The phase implementations and integration points are present. Runtime AI has
 no genuinely labeled runtime dataset or measured real-world accuracy; grouped
 evaluation infrastructure and synthetic tests do not satisfy that evidence
 requirement. A representative independent labeled dataset and evaluation remain
-future work. The earlier baseline CI run validates the baseline only; current
-changes have not been run in Python 3.11 CI. The proposed separate UNSW PCAP
+future work. Python 3.11 CI passed for commit `28cc880`; later commits require
+their own checks. The proposed separate UNSW PCAP
 research scoring mode in the roadmap is not implemented, and requires a valid
 feature mapping before use. Desktop and loopback harnesses below are focused
 integration checks, not exhaustive usability or driver compatibility tests.

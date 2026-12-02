@@ -94,4 +94,5 @@ is bundled, and no real-world detection metrics have been measured. Automated
 tests train small synthetic fixtures only to verify reproducibility,
 serialization, grouped splitting, no-refit evaluation, error handling,
 cancellation and schema compatibility. These test numbers are not detection
-performance evidence. Python 3.11 CI remains required after local changes land.
+performance evidence. Python 3.11 CI passed for feature commit `28cc880`;
+later commits require their own checks.

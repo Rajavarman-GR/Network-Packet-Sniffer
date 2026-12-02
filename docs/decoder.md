@@ -42,7 +42,7 @@ The scanner checks at most the first 65,536 bytes of Raw payload for a small set
 
 ## Important boundaries
 
-- Packets are decoded independently; no TCP stream reassembly or session reconstruction is implemented.
+- The packet Decoder works on individual packets. Investigation provides a separate bounded TCP reassembly and stream interpretation path; see [TCP reconstruction](tcp_reassembly.md).
 - TLS ClientHello and SNI can be recognized in a packet, but TLS application data is not decrypted.
 - The Decoder does not perform active scanning, packet injection, host lookups, or threat-intelligence checks.
 - A generic layer can be shown even when no application plugin matches.
