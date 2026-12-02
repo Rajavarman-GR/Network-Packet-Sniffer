@@ -73,6 +73,10 @@ def main():
             assert app.evidence_tables['TCP Streams'].get_children()
             assert any(o['protocol']=='TLS' for o in app.investigation_data['stream_observations'])
             assert any('GAP_DETECTED' in s['properties'] for s in app.investigation_data['streams'])
+            first_flow = app.flow_table.get_children()[0]
+            app.flow_table.selection_set(first_flow)
+            app._explain_selected_flow()
+            assert 'Observed' in app.flow_explanation.get('1.0', 'end')
             results.append('PCAP worker, fragmented HTTP/TLS, gaps, retransmission, stream evidence rendering')
             pid=app.packet_manager.records()[0]['id']
             app._jump_to_packet(pid)

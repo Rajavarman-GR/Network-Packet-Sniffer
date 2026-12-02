@@ -279,6 +279,7 @@ class AppControllerMixin:
                 self.ai_queue.put_nowait((record["id"], packet, metadata))
             except queue.Full:
                 log_warning("AI queue full; skipping threat analysis for a packet")
+                self.ai_skipped_count += 1
                 record["ai_result"] = {"available": False, "label": "UNSCORED", "confidence": None,
                                        "risk_score": None, "model_version": None, "reason": "AI queue saturated"}
                 if self.packet_table.exists(str(record["id"])):
@@ -464,6 +465,7 @@ class AppControllerMixin:
         self.icmpv6_count = 0
         self.suspicious_count = 0
         self.high_risk_count = 0
+        self.ai_skipped_count = 0
         self.bandwidth_bytes = 0
         self.bandwidth_start_time = None
         self.packet_manager.clear()

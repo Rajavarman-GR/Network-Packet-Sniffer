@@ -51,6 +51,7 @@ class PacketSnifferApp(MenuMixin, ToolbarMixin, PacketTableMixin, DetailsPanelMi
         self.threat_count = 0
         self.suspicious_count = 0
         self.high_risk_count = 0
+        self.ai_skipped_count = 0
         self.dropped_packets = 0
         self.dns_count = 0
         self.arp_count = 0
@@ -211,7 +212,7 @@ class PacketSnifferApp(MenuMixin, ToolbarMixin, PacketTableMixin, DetailsPanelMi
         self.ai_metrics = {}
         metrics = tk.Frame(self.ai_view, bg=PANEL_BG)
         metrics.pack(fill="x", padx=16)
-        for index, name in enumerate(("Scored", "Unscored", "Suspicious", "High risk")):
+        for index, name in enumerate(("Scored", "Unscored", "Suspicious", "High risk", "AI queue", "Skipped")):
             card = tk.LabelFrame(metrics, text=name, bg=PANEL_BG, fg="white", padx=12, pady=8)
             card.grid(row=0, column=index, sticky="ew", padx=4)
             value = tk.Label(card, text="0", bg=PANEL_BG, fg="white",
@@ -259,6 +260,8 @@ class PacketSnifferApp(MenuMixin, ToolbarMixin, PacketTableMixin, DetailsPanelMi
         self.ai_metrics["Unscored"].config(text=f"{len(rows) - len(scored):,}")
         self.ai_metrics["Suspicious"].config(text=f"{sum(r['ai_result'].get('label') == 'SUSPICIOUS' for r in scored):,}")
         self.ai_metrics["High risk"].config(text=f"{sum(r['ai_result'].get('label') == 'HIGH RISK' for r in scored):,}")
+        self.ai_metrics["AI queue"].config(text=f"{self.ai_queue.qsize():,} / {self.ai_queue.maxsize:,}")
+        self.ai_metrics["Skipped"].config(text=f"{self.ai_skipped_count:,}")
         existing = self.ai_findings.get_children()
         if existing:
             self.ai_findings.delete(*existing)

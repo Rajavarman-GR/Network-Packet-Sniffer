@@ -24,3 +24,9 @@ class PacketIntelligenceTests(unittest.TestCase):
                                                 "confidence": 0.8}}, {})
         self.assertIn("model output", " ".join(result["security"]))
         self.assertNotIn("SUSPICIOUS", " ".join(result["facts"]))
+
+    def test_technical_flags_and_malformed_layers(self):
+        decoded = {"layers": [{"name": "TCP", "fields": [("flags", "S")]}]}
+        result = interpret_packet({}, decoded, "Technical")
+        self.assertIn("TCP flags: S", result["facts"])
+        self.assertTrue(interpret_packet({}, {"layers": None}, "Technical")["summary"])

@@ -1,6 +1,6 @@
 """Bounded, explainable observations about traffic sequences."""
 
-from collections import OrderedDict, deque
+from collections import Counter, OrderedDict, deque
 import math
 import time
 
@@ -30,27 +30,44 @@ class BehavioralHeuristics:
             return []
         if not math.isfinite(now):
             return []
-        events = self.sources.get(source)
-        if events is None:
+        state = self.sources.get(source)
+        if state is None:
             if len(self.sources) >= self.max_sources:
                 self.sources.popitem(last=False)
-            events = deque(maxlen=self.max_events)
-            self.sources[source] = events
+            state = {"events": deque(), "ports": Counter(), "syn_count": 0}
+            self.sources[source] = state
         self.sources.move_to_end(source)
+        events = state["events"]
         cutoff = now - self.window_seconds
         while events and events[0][0] < cutoff:
-            events.popleft()
+            self._remove_oldest(state)
         port = metadata.get("dport") if metadata.get("protocol") == "TCP" else None
         flags = str(tcp_flags or "").upper()
         syn_only = "S" in flags and "A" not in flags and "R" not in flags
+        if len(events) >= self.max_events:
+            self._remove_oldest(state)
         events.append((now, port, syn_only))
+        if port not in (None, ""):
+            state["ports"][port] += 1
+        if syn_only:
+            state["syn_count"] += 1
         findings = []
         if len(events) >= self.rate_threshold:
             findings.append(f"Heuristic: {len(events)} packets from {source} in the last {self.window_seconds:g} seconds (high rate threshold: {self.rate_threshold}).")
-        distinct_ports = {item[1] for item in events if item[1] not in (None, "")}
-        if len(distinct_ports) >= self.port_threshold:
-            findings.append(f"Heuristic: {source} contacted {len(distinct_ports)} distinct TCP destination ports in the last {self.window_seconds:g} seconds; inspect for scan-like behavior.")
-        syn_count = sum(item[2] for item in events)
+        distinct_ports = len(state["ports"])
+        if distinct_ports >= self.port_threshold:
+            findings.append(f"Heuristic: {source} contacted {distinct_ports} distinct TCP destination ports in the last {self.window_seconds:g} seconds; inspect for scan-like behavior.")
+        syn_count = state["syn_count"]
         if syn_count >= self.syn_threshold:
             findings.append(f"Heuristic: {syn_count} TCP SYN attempts from {source} in the last {self.window_seconds:g} seconds; inspect responses before interpreting intent.")
         return findings
+
+    @staticmethod
+    def _remove_oldest(state):
+        _, port, syn_only = state["events"].popleft()
+        if port not in (None, ""):
+            state["ports"][port] -= 1
+            if state["ports"][port] <= 0:
+                del state["ports"][port]
+        if syn_only:
+            state["syn_count"] -= 1

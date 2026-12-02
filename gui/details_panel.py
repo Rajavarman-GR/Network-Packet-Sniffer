@@ -39,8 +39,13 @@ class DetailsPanelMixin:
         title = tk.Label(title_row, text="Packet Details", bg=PANEL_BG, fg="white", font=(FONT_FAMILY, SIZES["font_section"], "bold"))
         title.pack(side="left")
 
+        controls = tk.Frame(self.right_panel, bg=PANEL_BG)
+        controls.pack(fill="x", padx=15, pady=(0, 6))
+        tk.Button(controls, text="Explain This Packet", command=lambda: self.show_packet_details(None),
+                  bg=PRIMARY, fg="white", relief="flat").pack(side="left")
+
         tk.Button(
-            title_row,
+            controls,
             text="Technical Fields",
             command=self.open_packet_decoder,
             bg=PRIMARY,
@@ -49,8 +54,10 @@ class DetailsPanelMixin:
             font=(FONT_FAMILY, SIZES["font_small"]),
         ).pack(side="right")
 
-        tk.Label(title_row, text="Explanation", bg=PANEL_BG, fg="white").pack(side="right", padx=8)
-        self.explanation_mode = ttk.Combobox(title_row, values=("Beginner", "Analyst", "Technical"),
+        mode_row = tk.Frame(self.right_panel, bg=PANEL_BG)
+        mode_row.pack(fill="x", padx=15, pady=(0, 6))
+        tk.Label(mode_row, text="Explanation level", bg=PANEL_BG, fg="white").pack(side="left", padx=4)
+        self.explanation_mode = ttk.Combobox(mode_row, values=("Beginner", "Analyst", "Technical"),
                                              state="readonly", width=10)
         self.explanation_mode.set("Beginner")
         self.explanation_mode.pack(side="right")
@@ -89,7 +96,8 @@ class DetailsPanelMixin:
             decoded = {}
         intelligence = interpret_packet(row, decoded, self.explanation_mode.get())
         sections = ["WHAT IS THIS PACKET?", intelligence["summary"], "", "OBSERVED FACTS",
-                    *intelligence["facts"], "", "SECURITY CONTEXT", *intelligence["security"],
+                    *intelligence["facts"], "", "NETWORK BEHAVIOR", intelligence["behavior"],
+                    "", "SECURITY CONTEXT", *intelligence["security"],
                     "", "INSPECT NEXT", intelligence["guidance"]]
         if self.explanation_mode.get() == "Technical":
             sections.extend(("", "TECHNICAL FIELDS", str(decoded.get("layers", []))))

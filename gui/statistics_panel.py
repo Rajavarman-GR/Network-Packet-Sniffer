@@ -9,6 +9,7 @@ application controller. Callback names remain compatible with the original UI.
 import time
 import tkinter as tk
 from tkinter import ttk, filedialog, messagebox
+from core.dashboard_metrics import chart_data
 from gui.presentation import EMPTY_STATES, dashboard_model, decoder_view_model, investigation_groups, operation_label
 from utils.constants import (
     DARK_BG,
@@ -28,7 +29,7 @@ from utils.theme import FONT_FAMILY, SIZES, apply_tk_theme, get_tokens
 class StatisticsMixin:
 
     def create_statistics(self):
-        stats = tk.LabelFrame(self.right_panel, text="Packet Statistics", bg=PANEL_BG, fg="white", font=(FONT_FAMILY, SIZES["font_body"], "bold"))
+        stats = tk.LabelFrame(self.analysis_stats_view, text="Packet Statistics", bg=PANEL_BG, fg="white", font=(FONT_FAMILY, SIZES["font_body"], "bold"))
         stats.pack(fill="x", padx=15, pady=(8, 15))
         self.stat_labels = {}
         stat_names = ["Captured", "Displayed", "TCP", "UDP", "DNS", "ARP", "ICMP", "ICMPv6", "Other", "Dropped", "AI Findings", "Suspicious", "High Risk", "AI Status"]
@@ -102,6 +103,17 @@ class StatisticsMixin:
             self.overview_metrics[key] = value
         for column in range(4):
             cards.grid_columnconfigure(column, weight=1)
+        self.chart_notebook = ttk.Notebook(self.overview_view)
+        self.chart_notebook.pack(fill="x", padx=16, pady=(0, 10))
+        self.chart_canvases = {}
+        for name in ("Traffic over time", "Protocols", "Top sources", "Observed directions"):
+            canvas = tk.Canvas(self.chart_notebook, height=138, highlightthickness=0, bg=TABLE_BG)
+            self.chart_notebook.add(canvas, text=name)
+            self.chart_canvases[name] = canvas
+            canvas.bind("<Configure>", lambda event: self._paint_dashboard_charts())
+        self.chart_notebook.bind("<<NotebookTabChanged>>", lambda event: self._paint_dashboard_charts())
+        self._last_dashboard_chart_refresh = 0.0
+        self._dashboard_chart_data = chart_data(())
         content = tk.Frame(self.overview_view, bg=PANEL_BG)
         content.pack(fill="both", expand=True, padx=16, pady=(0, 12))
         recent_frame = tk.LabelFrame(content, text="Recent retained packets", bg=PANEL_BG, fg="white", padx=8, pady=8)
@@ -121,6 +133,45 @@ class StatisticsMixin:
         context_scroll.pack(side="right", fill="y")
         self.overview_context.insert("end", "{}\n\n{}".format(*EMPTY_STATES["overview"]))
         self.overview_context.configure(state="disabled")
+
+    def _paint_dashboard_charts(self):
+        if not hasattr(self, "chart_notebook"):
+            return
+        selected = self.chart_notebook.tab(self.chart_notebook.select(), "text")
+        canvas = self.chart_canvases[selected]
+        canvas.delete("all")
+        width = max(canvas.winfo_width(), 300)
+        height = max(canvas.winfo_height(), 138)
+        tokens = get_tokens(self.config.get("theme", "dark"))
+        canvas.configure(bg=tokens["table"])
+        data = self._dashboard_chart_data
+        if selected == "Traffic over time":
+            if data["time_range"][0] is None:
+                canvas.create_text(18, 20, text="No timestamped packets retained yet.", anchor="w", fill=tokens["muted"])
+                return
+            for values, color, label, top in ((data["packets"], tokens["accent"], "Packets", 12),
+                                              (data["bytes"], tokens["info"], "Bytes", 72)):
+                maximum = max(values) or 1
+                points = []
+                for index, value in enumerate(values):
+                    points.extend((16 + index * (width - 32) / max(1, len(values) - 1), top + 48 - value / maximum * 33))
+                canvas.create_text(18, top, text=f"{label} (peak {max(values):,})", anchor="w", fill=tokens["text"])
+                if len(points) >= 4:
+                    canvas.create_line(*points, fill=color, width=2)
+        else:
+            key = {"Protocols": "protocols", "Top sources": "sources", "Observed directions": "pairs"}[selected]
+            items = data[key][:5]
+            if not items:
+                canvas.create_text(18, 20, text="No retained packets for this chart yet.", anchor="w", fill=tokens["muted"])
+                return
+            maximum = max(count for _, count in items) or 1
+            for index, (name, value) in enumerate(items):
+                label = " to ".join(name) if isinstance(name, tuple) else name
+                y = 18 + index * 24
+                canvas.create_text(16, y, text=str(label)[:36], anchor="w", fill=tokens["text"])
+                canvas.create_rectangle(width * .45, y - 6, width * .45 + (width * .43) * value / maximum,
+                                        y + 6, fill=tokens["accent"], outline="")
+                canvas.create_text(width - 14, y, text=str(value), anchor="e", fill=tokens["text"])
 
     def _update_overview(self):
         if not hasattr(self, "overview_metrics"):
@@ -146,6 +197,12 @@ class StatisticsMixin:
         self.overview_context.delete("1.0", "end")
         self.overview_context.insert("end", getattr(self, "_overview_context_text", EMPTY_STATES["overview"][0]))
         self.overview_context.configure(state="disabled")
+        now = time.monotonic()
+        if (now - self._last_dashboard_chart_refresh >= 1.0
+                or (not self.sniffer.running and not self.pcap_loading)):
+            self._last_dashboard_chart_refresh = now
+            self._dashboard_chart_data = chart_data(self.packet_manager.records())
+            self._paint_dashboard_charts()
 
     def _jump_from_overview(self, event=None):
         selected = self.overview_recent.selection()
