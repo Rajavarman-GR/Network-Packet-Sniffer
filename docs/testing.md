@@ -1,5 +1,9 @@
 # Testing and validation
 
+V3 local environment (2 December 2026): Windows Python 3.14.4 with the repository `.venv`, Scapy 2.7 and scikit-learn 1.9.1. The global `python` lacked scikit-learn. In the managed filesystem sandbox, attempts to write inside freshly created temporary directories raised `PermissionError`, so fixture tests required filesystem escalation. With the existing assertions unchanged, the complete suite passed 196 tests before the V3 GUI/heuristic workstream and 203 tests afterward. The desktop harness passed eight integrated checks with zero Tk callback errors. See [V3 audit](v3_debug_audit.md) for reproduction and separation of environment failures.
+
+The normal commands below remain the reproducible path in an ordinary writable environment. On Windows use `.venv\Scripts\python.exe` explicitly. The desktop harness uses synthetic offline PCAPs and a temporary classifier. Its passing result does not validate real detector accuracy or live capture drivers.
+
 Run the CI discovery command from the repository root:
 
 ```bash

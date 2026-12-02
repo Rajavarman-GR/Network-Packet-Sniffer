@@ -6,6 +6,8 @@ existing zero semantics. Units, rolling timestamp windows, lifetime byte counts,
 bounded endpoint diversity and FlowTracker caps are unchanged; see
 [AI architecture](ai_architecture.md). UNSW's 42 flow predictors remain separate.
 
+The V3 AI Intelligence workspace displays retained scored and unscored packet counts, model name/version and feature schema when available, recent suspicious model outputs, and a separate table of bounded behavioral heuristic observations. Queue saturation marks a packet unscored with an explicit reason. Without a trusted compatible model, deterministic packet interpretation and heuristic analysis continue; no prediction is synthesized.
+
 ## Prepare labeled data
 
 Use authorized captures and defensible external annotations. Example manifest

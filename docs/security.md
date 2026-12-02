@@ -59,6 +59,8 @@ documented in `ai_architecture.md`.
 
 ## Known limitations
 
+V3's rolling behavioral detectors surface source packet rate, TCP destination port variation, and repeated SYN attempts only after configured sequence thresholds. These are cues for investigation, not attack proof. Packet Intelligence separates observed fields, heuristic observations and optional model output. No packet data is sent to a cloud text-generation provider; no generative model is bundled. A model-unavailable state does not imply benign traffic.
+
 - Runtime artifacts with recorded hashes are checked for accidental replacement;
   the hash does not authenticate an artifact when both it and metadata can be
   modified. Legacy artifacts may omit the hash. No signature is verified.

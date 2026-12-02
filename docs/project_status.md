@@ -1,5 +1,7 @@
 # Project status
 
+V3 work on `feature/v3-ai-first-modern-ui` adds packet-first interpretation, sidebar navigation, an AI Intelligence workspace, bounded table display, real-data dashboard charts, flow explanation, and rolling behavioral heuristics. The full suite passed 203 tests in the restored `.venv` environment after those changes; the [V3 report](v3_implementation_report.md) records current validation and limitations. Historical results below refer to earlier commits.
+
 The feature branch implements baseline validation, GUI responsibility extraction, bounded TCP reconstruction, forensic correlation, and runtime AI preparation and evaluation described in the [implementation report](implementation_report.md). The tool is a passive analysis workbench, not a production IDS/IPS.
 
 On 2 December 2026, GitHub Actions runs [46815027612](https://github.com/Rajavarman-GR/Network-Packet-Sniffer/actions/runs/46815027612) and [46814999420](https://github.com/Rajavarman-GR/Network-Packet-Sniffer/actions/runs/46814999420) passed for feature commit `28cc880`. These are point-in-time results and do not certify later commits. See the pull request checks for the current commit.
