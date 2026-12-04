@@ -1,3 +1,5 @@
+from core import scapy_bootstrap  # before any module importing scapy.all
+
 import queue
 import uuid
 import threading
@@ -49,6 +51,8 @@ class PacketSnifferApp(MenuMixin, ToolbarMixin, PacketTableMixin, DetailsPanelMi
         self.capture_cleanup_after_id = None
         self.capture_start_pending = False
         self.capture_start_cancelled = False
+        self.capture_start_timeout_reported = False
+        self.capture_start_deadline = None
 
         self.packet_count = 0
         self.total_packet_bytes = 0

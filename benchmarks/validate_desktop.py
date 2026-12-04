@@ -202,6 +202,34 @@ def main():
             results.append('Tk capture startup remains responsive; stop, permission failure, retry, and close clean up workers')
         finally:
             if not app._closing:app.on_closing()
+        # A slow native interface reload must not hold the Tk thread or PCAP
+        # controls hostage after the user cancels capture startup.
+        root=tk.Tk();root.withdraw()
+        app=PacketSnifferApp(root)
+        blocked_init=threading.Event()
+        entered_init=threading.Event()
+        try:
+            def wait_for_driver():
+                entered_init.set()
+                blocked_init.wait(5)
+            with patch('gui.app_controller.validate_interface',return_value=True), \
+                 patch('gui.app_controller.ensure_capture_ready',side_effect=wait_for_driver):
+                app.interface_var.set('fixture-interface')
+                app.start_capture()
+                pump(root,entered_init.is_set)
+                app.stop_capture()
+                root.update()
+                assert app.open_pcap_button.cget('state')=='normal'
+                started=time.perf_counter()
+                app.on_closing()
+                assert time.perf_counter()-started < 1.0
+            blocked_init.set()
+            app.capture_start_thread.join(1)
+            assert not app.capture_start_thread.is_alive()
+            results.append('Blocked driver initialization: Tk cancellation, PCAP availability, and bounded shutdown')
+        finally:
+            blocked_init.set()
+            if not app._closing:app.on_closing()
     print(json.dumps({'passed':results,'callback_errors':failures},indent=2))
 
 

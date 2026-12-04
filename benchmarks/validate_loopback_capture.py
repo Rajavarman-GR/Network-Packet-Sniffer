@@ -7,12 +7,13 @@ import json
 import socket
 import threading
 
-import scapy.all as scapy
+from core.scapy_bootstrap import scapy, ensure_capture_ready
 
 from core.sniffer import PacketSniffer
 
 
 def main():
+    ensure_capture_ready()
     observed=threading.Event()
     sniffer=PacketSniffer()
     worker_threads=[]

@@ -35,6 +35,52 @@ class ComponentTests(unittest.TestCase):
         app._sync_capture_controls()
         app.open_pcap_button.config.assert_called_with(state='disabled')
 
+    def test_cancelled_capture_start_keeps_pcap_open_available(self):
+        app = self.host()
+        app.capture_start_pending = True
+        app.capture_start_cancelled = True
+        app._sync_capture_controls()
+        app.open_pcap_button.config.assert_called_with(state='normal')
+
+    def test_capture_worker_initializes_driver_before_resolving_interface(self):
+        app = self.host()
+        app.capture_start_cancelled = False
+        app.shutdown_event = threading.Event()
+        app.capture_start_queue = queue.Queue(1)
+        app.packet_callback = MagicMock()
+        sequence = []
+        with patch("gui.app_controller.ensure_capture_ready", side_effect=lambda: sequence.append("ready")), \
+             patch("gui.app_controller.resolve_scapy_interface", side_effect=lambda name: (sequence.append("resolve"), name)[1]):
+            app.sniffer.start.side_effect = lambda *args, **kwargs: (sequence.append("start"), True)[1]
+            app._capture_start_worker("Ethernet", "tcp")
+        self.assertEqual(["ready", "resolve", "start"], sequence)
+        self.assertEqual((True, None), app.capture_start_queue.get_nowait())
+
+    def test_cancelled_capture_worker_does_not_open_device(self):
+        app = self.host()
+        app.capture_start_cancelled = True
+        app.shutdown_event = threading.Event()
+        app.capture_start_queue = queue.Queue(1)
+        with patch("gui.app_controller.ensure_capture_ready"):
+            app._capture_start_worker("Ethernet", "tcp")
+        app.sniffer.start.assert_not_called()
+        self.assertEqual((False, None), app.capture_start_queue.get_nowait())
+
+    def test_slow_driver_reports_timeout_and_keeps_pcap_available(self):
+        app = self.host()
+        app.capture_start_queue = queue.Queue(1)
+        app.capture_start_cancelled = False
+        app.capture_start_timeout_reported = False
+        app.capture_start_deadline = 1.0
+        app._set_operation_state = MagicMock()
+        app._sync_capture_controls = MagicMock()
+        with patch("gui.app_controller.time.monotonic", return_value=2.0):
+            app._poll_capture_start("Ethernet")
+        self.assertTrue(app.capture_start_cancelled)
+        self.assertTrue(app.capture_start_timeout_reported)
+        app._sync_capture_controls.assert_called_once()
+        app.root.after.assert_called_with(250, app._poll_capture_start, "Ethernet")
+
     def test_capture_callback_only_enqueues_and_shutdown_discards(self):
         app = self.host()
         app.shutdown_event = threading.Event()
@@ -75,10 +121,12 @@ class ComponentTests(unittest.TestCase):
     def test_pcap_batches_collect_only_at_bounded_intervals(self):
         app = self.host()
         app.io_queue = queue.Queue()
-        app.packet_count = 1020
+        app.packet_count = 2044
         app._schedule_io_poll = MagicMock()
         app._set_operation_state = MagicMock()
         app._process_packet = MagicMock(side_effect=lambda *args, **kwargs: setattr(app, "packet_count", app.packet_count + 1))
+        app.packet_manager = MagicMock(max_packets=2048)
+        app.packet_manager.__len__.return_value = 2048
         with patch("gui.app_controller.gc.collect") as collect:
             app.io_queue.put(("load_batch", "capture.pcap", [object()] * 3, None))
             app._poll_io_results()
@@ -86,6 +134,20 @@ class ComponentTests(unittest.TestCase):
             app.io_queue.put(("load_batch", "capture.pcap", [object()] * 3, None))
             app._poll_io_results()
             collect.assert_called_once()
+
+    def test_pcap_batch_skips_collection_before_retention_is_full(self):
+        app = self.host()
+        app.io_queue = queue.Queue()
+        app.io_queue.put(("load_batch", "capture.pcap", [object()] * 3, None))
+        app.packet_count = 2047
+        app.packet_manager = MagicMock(max_packets=10000)
+        app.packet_manager.__len__.return_value = 2050
+        app._process_packet = MagicMock(side_effect=lambda *args, **kwargs: setattr(app, "packet_count", app.packet_count + 1))
+        app._set_operation_state = MagicMock()
+        app._schedule_io_poll = MagicMock()
+        with patch("gui.app_controller.gc.collect") as collect:
+            app._poll_io_results()
+        collect.assert_not_called()
 
     def test_packet_navigation_switches_workspace(self):
         app = self.host()
