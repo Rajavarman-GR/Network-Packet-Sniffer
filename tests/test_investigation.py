@@ -1,4 +1,6 @@
 import unittest
+import gc
+import weakref
 from unittest.mock import Mock
 
 from scapy.all import DNS, DNSQR, Ether, IP, Raw, TCP, UDP
@@ -36,6 +38,25 @@ class UnifiedAnalysisTests(unittest.TestCase):
 
 
 class InvestigationEngineTests(unittest.TestCase):
+    def test_report_does_not_retain_raw_packet(self):
+        packet = IP(src="192.0.2.1", dst="192.0.2.2") / UDP()
+        reference = weakref.ref(packet)
+        record = {"id": 7, "packet": packet, "src": "192.0.2.1", "dst": "192.0.2.2",
+                  "protocol": "UDP", "length": 28}
+        report = InvestigationEngine().analyze([record])
+        self.assertNotIn("packet", report["analyses"][0]["metadata"])
+        del packet, record
+        gc.collect()
+        self.assertIsNone(reference())
+        self.assertEqual(7, report["analyses"][0]["packet_id"])
+
+    def test_analysis_metadata_is_owned_after_source_changes(self):
+        record = {"id": 1, "packet": IP(src="192.0.2.1", dst="192.0.2.2") / UDP(),
+                  "src": "192.0.2.1", "dst": "192.0.2.2", "protocol": "UDP", "length": 28}
+        result = InvestigationEngine().analyze([record])
+        record["src"] = "changed"
+        self.assertEqual("192.0.2.1", result["analyses"][0]["metadata"]["src"])
+
     def test_bidirectional_conversation_and_evidence_references(self):
         request = Ether(src=SRC_MAC, dst=DST_MAC) / IP(src="192.0.2.1", dst="192.0.2.53") / UDP(sport=53000, dport=53) / DNS(
             rd=1, qd=DNSQR(qname="example.test", qtype="A"))

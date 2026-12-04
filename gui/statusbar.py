@@ -32,11 +32,14 @@ class StatusbarMixin:
 
     def _set_operation_state(self, state, detail=None):
         text = operation_label(state, detail)
+        same_state = getattr(self, "operation_state", None) == state
         self.operation_state = state
         if hasattr(self, "status"):
             self.status.config(text="  {}".format(text))
         if hasattr(self, "overview_state"):
             self.overview_state.config(text=text)
+        if same_state:
+            return
         if hasattr(self, "capture_state_badge"):
             tokens = get_tokens(self.config.get("theme", "dark"))
             colors = {"idle": tokens["muted"], "starting": tokens["info"], "capturing": tokens["success"], "loading": tokens["info"],

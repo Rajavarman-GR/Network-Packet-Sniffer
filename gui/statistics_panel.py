@@ -58,7 +58,7 @@ class StatisticsMixin:
         self.statistics_text.delete("1.0", "end")
         self.statistics_text.insert("end", "\n".join(lines))
 
-    def _update_statistics(self):
+    def _update_statistics(self, refresh_views=True):
         self.total_packets.config(text=f"{self.packet_count:,}")
         self.stat_labels["Displayed"].config(text=f"{len(self.packet_manager):,}")
         self.tcp_packets.config(text=f"{self.tcp_count:,}")
@@ -79,10 +79,11 @@ class StatisticsMixin:
             if elapsed > 0:
                 kbps = (self.bandwidth_bytes / 1024) / elapsed
                 self.bandwidth.config(text=f"Bandwidth : {kbps:.1f} KB/s")
-        self._refresh_statistics_report()
-        self._update_overview()
-        if hasattr(self, "_update_ai_workspace"):
-            self._update_ai_workspace()
+        if refresh_views:
+            self._refresh_statistics_report()
+            self._update_overview()
+            if hasattr(self, "_update_ai_workspace"):
+                self._update_ai_workspace()
 
     def create_overview(self):
         self.overview_scroll_canvas = tk.Canvas(self.overview_view, bg=PANEL_BG, highlightthickness=0)
