@@ -35,6 +35,16 @@ class ComponentTests(unittest.TestCase):
         app._sync_capture_controls()
         app.open_pcap_button.config.assert_called_with(state='disabled')
 
+    def test_progress_updates_do_not_reconfigure_capture_controls(self):
+        app = self.host()
+        app.operation_state = "loading"
+        app.status = MagicMock()
+        app.overview_state = MagicMock()
+        app._sync_capture_controls = MagicMock()
+        app._set_operation_state("loading", "2,048 packets processed")
+        app._sync_capture_controls.assert_not_called()
+        app.status.config.assert_called_once()
+
     def test_cancelled_capture_start_keeps_pcap_open_available(self):
         app = self.host()
         app.capture_start_pending = True
@@ -148,6 +158,69 @@ class ComponentTests(unittest.TestCase):
         with patch("gui.app_controller.gc.collect") as collect:
             app._poll_io_results()
         collect.assert_not_called()
+
+    def test_pcap_batch_yields_after_bounded_packet_slice(self):
+        app = self.host()
+        app.packet_count = 0
+        app.packet_manager = MagicMock(max_packets=10000)
+        app.packet_manager.__len__.return_value = 0
+        app._last_pcap_progress_update = float("inf")
+        app._schedule_io_poll = MagicMock()
+        seen = []
+        app._process_packet = MagicMock(side_effect=lambda packet, **kwargs: (seen.append(packet), setattr(app, "packet_count", app.packet_count + 1)))
+        app._pending_pcap_batch = (list(range(40)), 0)
+        with patch("gui.app_controller.time.perf_counter", return_value=0.0):
+            app._drain_pcap_batch()
+            self.assertEqual(list(range(32)), seen)
+            self.assertEqual(32, app._pending_pcap_batch[1])
+            app._drain_pcap_batch()
+        self.assertEqual(list(range(40)), seen)
+        self.assertIsNone(app._pending_pcap_batch)
+        app._schedule_io_poll.assert_called_once()
+
+    def test_investigation_render_yields_and_finishes(self):
+        app = self.host()
+        app.investigation_generation = 3
+        app.investigation_busy = True
+        app._investigation_render_after_id = None
+        app._render_investigation_views_steps = MagicMock(return_value=iter([None, None]))
+        app._set_operation_state = MagicMock()
+        ticks = iter(i * 0.01 for i in range(20))
+        with patch("gui.investigation_view.time.perf_counter", side_effect=lambda: next(ticks)):
+            app._start_investigation_render({"packet_count": 7}, 3)
+            self.assertTrue(app.investigation_busy)
+            for _ in range(2):
+                callback = app.root.after.call_args.args[1]
+                callback()
+        self.assertFalse(app.investigation_busy)
+        app._set_operation_state.assert_called_with("completed", "analyzed 7 retained packets")
+
+    def test_imported_table_refresh_yields_and_finishes_once(self):
+        app = self.host()
+        app.capture_source_id = "source-1"
+        app._packet_table_refresh_after_id = None
+        app._refresh_packet_table_steps = MagicMock(return_value=iter([None, None]))
+        done = MagicMock()
+        ticks = iter(i * 0.01 for i in range(20))
+        with patch("gui.packet_table.time.perf_counter", side_effect=lambda: next(ticks)):
+            app._start_loaded_packet_table_refresh(done)
+            self.assertIsNotNone(app._packet_table_refresh_after_id)
+            for _ in range(2):
+                callback = app.root.after.call_args.args[1]
+                callback()
+        done.assert_called_once()
+        self.assertIsNone(app._packet_table_refresh_after_id)
+
+    def test_filter_refresh_finishes_pending_import_render(self):
+        app = self.host()
+        app._packet_table_refresh_after_id = "pending"
+        app._pending_table_refresh_done = MagicMock()
+        done = app._pending_table_refresh_done
+        app._refresh_packet_table_steps = MagicMock(return_value=iter([None]))
+        app._refresh_packet_table()
+        app.root.after_cancel.assert_called_once_with("pending")
+        done.assert_called_once()
+        self.assertIsNone(app._pending_table_refresh_done)
 
     def test_packet_navigation_switches_workspace(self):
         app = self.host()

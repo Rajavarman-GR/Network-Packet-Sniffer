@@ -84,6 +84,11 @@ class PacketSnifferApp(MenuMixin, ToolbarMixin, PacketTableMixin, DetailsPanelMi
         self.investigation_cancel_event = threading.Event()
         self.io_poll_after_id = None
         self.io_busy = False
+        self._pending_pcap_batch = None
+        self._last_pcap_progress_update = 0.0
+        self._investigation_render_after_id = None
+        self._packet_table_refresh_after_id = None
+        self._pending_table_refresh_done = None
         self.current_sort_col = None
         self.current_sort_desc = False
         self.max_packets = self._configured_max_packets()

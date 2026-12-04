@@ -22,7 +22,7 @@ from core.parser import get_packet_metadata
 from core.pcap import iter_pcap_batches
 
 
-def measure(count, batch_size, retention, gc_every=0, gc_after_retention=False):
+def measure(count, batch_size, retention, gc_every=0, gc_after_retention=False, gc_generation=2):
     process = psutil.Process()
     with tempfile.TemporaryDirectory(prefix="sniffer-benchmark-", dir=os.getcwd()) as directory:
         path = os.path.join(directory, "capture.pcap")
@@ -46,7 +46,7 @@ def measure(count, batch_size, retention, gc_every=0, gc_after_retention=False):
                 read += 1
                 if gc_every and read % gc_every == 0 and (not gc_after_retention or read >= retention):
                     gc_started = time.perf_counter()
-                    gc.collect()
+                    gc.collect(gc_generation)
                     gc_pauses.append(time.perf_counter() - gc_started)
         elapsed = time.perf_counter() - started
         peak_rss = max(peak_rss, process.memory_info().rss)
@@ -60,6 +60,7 @@ def measure(count, batch_size, retention, gc_every=0, gc_after_retention=False):
         return {"packets": read, "batch_size": batch_size, "retained": retention,
                 "gc_every": gc_every,
                 "gc_after_retention": gc_after_retention,
+                "gc_generation": gc_generation,
                 "gc_collections": len(gc_pauses),
                 "gc_total_pause_seconds": sum(gc_pauses),
                 "gc_max_pause_seconds": max(gc_pauses, default=0),
@@ -76,10 +77,11 @@ def main():
     parser.add_argument("--retention", type=int, default=10000)
     parser.add_argument("--gc-every", type=int, default=0)
     parser.add_argument("--gc-after-retention", action="store_true")
+    parser.add_argument("--gc-generation", type=int, choices=(0, 1, 2), default=2)
     args = parser.parse_args()
     print(json.dumps({"platform": platform.platform(), "python": platform.python_version(),
                       "result": measure(args.packets, args.batch_size, args.retention, args.gc_every,
-                                        args.gc_after_retention)}, indent=2))
+                                        args.gc_after_retention, args.gc_generation)}, indent=2))
 
 
 if __name__ == "__main__":

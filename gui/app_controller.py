@@ -461,6 +461,47 @@ class AppControllerMixin:
         if self.io_busy or self.investigation_busy:
             self._schedule_io_poll()
 
+    def _drain_pcap_batch(self):
+        """Process one bounded slice of a PCAP batch on the Tk thread."""
+        self.io_poll_after_id = None
+        if self._closing:
+            self._pending_pcap_batch = None
+            return
+        batch, index = self._pending_pcap_batch
+        previous_count = self.packet_count
+        deadline = time.perf_counter() + 0.015
+        processed = 0
+        while index < len(batch) and processed < 32:
+            self._process_packet(batch[index], refresh=False, update_stats=False)
+            index += 1
+            processed += 1
+            if time.perf_counter() >= deadline:
+                break
+        if (len(self.packet_manager) >= self.packet_manager.max_packets
+                and self.packet_count // 2048 > previous_count // 2048):
+            gc.collect()
+        now = time.monotonic()
+        if now - getattr(self, "_last_pcap_progress_update", 0.0) >= 0.5:
+            self._last_pcap_progress_update = now
+            self._set_operation_state("loading", "{:,} packets processed".format(self.packet_count))
+        if index < len(batch):
+            self._pending_pcap_batch = (batch, index)
+            self.io_poll_after_id = self.root.after(5, self._drain_pcap_batch)
+        else:
+            self._pending_pcap_batch = None
+            self._schedule_io_poll()
+
+    def _finish_pcap_load(self):
+        if self._closing:
+            return
+        self.io_busy = False
+        self.pcap_loading = False
+        self._update_statistics()
+        suffix = " (cancelled)" if self.pcap_cancel_event.is_set() else ""
+        self._set_operation_state("completed", "loaded {:,} packets{}".format(self.packet_count, suffix))
+        self.analyze_retained_packets()
+        self._schedule_io_poll_if_busy()
+
     def _poll_io_results(self):
         if self._closing:
             self.io_poll_after_id = None
@@ -475,50 +516,33 @@ class AppControllerMixin:
 
         if operation == "load_start":
             self.pcap_loading = True
-            self.new_capture()
+            self.new_capture(defer_expensive_ui=True)
             self.cancel_pcap_button.config(state="normal")
             self.cancel_load_button.config(state="normal")
-            self._set_operation_state("loading", "0 packets processed")
-            self._schedule_io_poll()
+            self.io_poll_after_id = self.root.after(5, self._finish_pcap_load_start_ui)
             return
         if operation == "load_batch":
-            previous_count = self.packet_count
-            for packet in value:
-                self._process_packet(packet, refresh=False, update_stats=False)
-            # Parsed Scapy layers can form reference cycles. During a large
-            # import, waiting for automatic GC allows evicted packets to
-            # inflate RSS far beyond the configured retention window.
-            if (len(self.packet_manager) >= self.packet_manager.max_packets
-                    and self.packet_count // 2048 > previous_count // 2048):
-                gc.collect()
-            self._set_operation_state("loading", "{:,} packets processed".format(self.packet_count))
-            self._schedule_io_poll()
+            self._pending_pcap_batch = (value, 0)
+            self._drain_pcap_batch()
             return
         if operation == "load_done":
-            self.io_busy = False
-            self.pcap_loading = False
             self.cancel_pcap_button.config(state="disabled")
             self.cancel_load_button.config(state="disabled")
-            self._refresh_packet_table()
-            self._update_statistics()
-            suffix = " (cancelled)" if self.pcap_cancel_event.is_set() else ""
-            self._set_operation_state("completed", "loaded {:,} packets{}".format(self.packet_count, suffix))
-            self.analyze_retained_packets()
-            self._schedule_io_poll_if_busy()
+            self._start_loaded_packet_table_refresh(self._finish_pcap_load)
             return
         if operation == "investigation":
             if filepath != self.investigation_generation:
                 self._schedule_io_poll_if_busy()
                 return
-            self.investigation_busy = False
             if error is not None:
+                self.investigation_busy = False
                 self._set_operation_state("error", "investigation could not be completed")
                 messagebox.showerror("Investigation could not be completed",
                     "Cause:\n{}\n\nSuggested action:\nRetry with the current retained packet window. Detailed cause is shown above.".format(error))
             else:
                 self.investigation_data = value
-                self._render_investigation_views(value)
-                self._set_operation_state("completed", "analyzed {:,} retained packets".format(value["packet_count"]))
+                self._set_operation_state("analyzing", "rendering investigation")
+                self._start_investigation_render(value, filepath)
             self._schedule_io_poll_if_busy()
             return
 
@@ -545,7 +569,18 @@ class AppControllerMixin:
             self.status.config(text="Ready")
         self._schedule_io_poll_if_busy()
 
-    def new_capture(self):
+    def new_capture(self, defer_expensive_ui=False):
+        table_after_id = getattr(self, "_packet_table_refresh_after_id", None)
+        if table_after_id is not None:
+            self.root.after_cancel(table_after_id)
+            self._packet_table_refresh_after_id = None
+            self._pending_table_refresh_done = None
+            self.io_busy = False
+            self.pcap_loading = False
+        render_after_id = getattr(self, "_investigation_render_after_id", None)
+        if render_after_id is not None:
+            self.root.after_cancel(render_after_id)
+            self._investigation_render_after_id = None
         self.capture_source_id = uuid.uuid4().hex
         self.stop_capture()
         while not self.packet_queue.empty():
@@ -577,7 +612,6 @@ class AppControllerMixin:
         self.investigation_cancel_event = threading.Event()
         self.investigation_busy = False
         self.investigation_data = None
-        self._render_investigation_views(None)
         while not self.ai_queue.empty():
             try:
                 self.ai_queue.get_nowait()
@@ -593,12 +627,35 @@ class AppControllerMixin:
                 self.ai_result_queue.get_nowait()
             except queue.Empty:
                 break
+        if defer_expensive_ui:
+            return
+        self._render_investigation_views(None)
         self.packet_details.configure(state="normal")
         self.packet_details.delete("1.0", "end")
         self.packet_details.configure(state="disabled")
         self._refresh_packet_table()
         self._update_statistics()
         self._set_operation_state("idle", "new capture prepared")
+
+    def _finish_pcap_load_start_ui(self):
+        self.io_poll_after_id = None
+        if self._closing:
+            return
+        self._render_investigation_views(None, refresh_dashboard=False)
+        self.io_poll_after_id = self.root.after(5, self._finish_pcap_load_start_ui_last)
+
+    def _finish_pcap_load_start_ui_last(self):
+        self.io_poll_after_id = None
+        if self._closing:
+            return
+        self.packet_details.configure(state="normal")
+        self.packet_details.delete("1.0", "end")
+        self.packet_details.configure(state="disabled")
+        self._refresh_packet_table()
+        self._update_statistics(refresh_views=False)
+        self._set_operation_state("loading", "0 packets processed")
+        self._last_pcap_progress_update = time.monotonic()
+        self._schedule_io_poll()
 
     def open_pcap(self):
         if self.io_busy or self._closing or (self.capture_start_pending and not self.capture_start_cancelled):
@@ -637,6 +694,8 @@ class AppControllerMixin:
         if self._closing:
             return
         self._closing = True
+        self._pending_pcap_batch = None
+        self._pending_table_refresh_done = None
         self.shutdown_event.set()
         self.pcap_cancel_event.set()
         self.investigation_cancel_event.set()
@@ -647,7 +706,9 @@ class AppControllerMixin:
             log_error("Shutdown error: {}".format(type(exc).__name__))
         for callback_id in (self.ai_result_after_id, getattr(self, "capture_start_after_id", None),
                             getattr(self, "capture_cleanup_after_id", None), self.drain_after_id,
-                            self.health_after_id, self.io_poll_after_id):
+                            self.health_after_id, self.io_poll_after_id,
+                            getattr(self, "_investigation_render_after_id", None),
+                            getattr(self, "_packet_table_refresh_after_id", None)):
             if callback_id is not None:
                 try:
                     self.root.after_cancel(callback_id)

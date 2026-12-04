@@ -6,6 +6,7 @@ exchange data only through bounded queues. Lifecycle cleanup is owned by the
 application controller. Callback names remain compatible with the original UI.
 """
 
+import time
 import tkinter as tk
 from tkinter import ttk, filedialog, messagebox
 from core.flow_intelligence import explain_flow
@@ -114,21 +115,50 @@ class InvestigationViewMixin:
         statistics_scroll.pack(side="right", fill="y", padx=(0, 10), pady=10)
         self._render_investigation_views(None)
 
-    def _render_investigation_views(self, data):
-        for item in self.flow_table.get_children():
-            self.flow_table.delete(item)
+    def _render_investigation_views(self, data, refresh_dashboard=True):
+        for _ in self._render_investigation_views_steps(data, refresh_dashboard):
+            pass
+
+    def _start_investigation_render(self, data, generation):
+        """Render a completed analysis in short Tk callbacks."""
+        steps = self._render_investigation_views_steps(data)
+
+        def advance():
+            self._investigation_render_after_id = None
+            if self._closing or generation != self.investigation_generation:
+                return
+            deadline = time.perf_counter() + 0.015
+            try:
+                while time.perf_counter() < deadline:
+                    next(steps)
+            except StopIteration:
+                self.investigation_busy = False
+                self._set_operation_state("completed", "analyzed {:,} retained packets".format(data["packet_count"]))
+                return
+            self._investigation_render_after_id = self.root.after(5, advance)
+
+        advance()
+
+    def _render_investigation_views_steps(self, data, refresh_dashboard=True):
+        existing = self.flow_table.get_children()
+        if existing:
+            self.flow_table.delete(*existing)
         for group, table in self.evidence_tables.items():
-            for item in table.get_children():
-                table.delete(item)
+            existing = table.get_children()
+            if existing:
+                table.delete(*existing)
             self.evidence_packet_ids[table].clear()
+        if data is not None:
+            yield
         if data is None:
             self._set_flow_explanation("Select a conversation after analyzing retained packets.")
             self.flow_empty_label.pack(fill="x", padx=14, pady=(0, 10), before=self.flow_box)
             self.investigation_summary.config(text="No investigation results yet. Analysis covers retained packets only.")
             self._investigation_report_lines = ["", "INVESTIGATION", "Unavailable until retained packets are analyzed."]
             self._overview_context_text = "{}\n\n{}".format(*EMPTY_STATES["overview"])
-            self._refresh_statistics_report()
-            self._update_overview()
+            if refresh_dashboard:
+                self._refresh_statistics_report()
+                self._update_overview()
             return
         self.flow_packet_ids = {}
         self.flow_records = {}
@@ -142,7 +172,11 @@ class InvestigationViewMixin:
             self.flow_records[iid] = flow
             self.flow_table.insert("", "end", iid=iid, values=(flow["source"], flow["destination"], flow["source_port"],
                 flow["destination_port"], flow["protocol"], flow["packet_count"], flow["total_bytes"], "{:.3f}s".format(flow["duration"])))
+            if index % 256 == 255:
+                yield
+        yield
         groups = investigation_groups(data)
+        yield
         for group, rows in groups.items():
             table = self.evidence_tables[group]
             if rows:
@@ -153,6 +187,9 @@ class InvestigationViewMixin:
                 iid = "{}:{}".format(group.replace(" ", "_").lower(), index)
                 table.insert("", "end", iid=iid, values=values[:6])
                 self.evidence_packet_ids[table][iid] = values[6]
+                if index % 256 == 255:
+                    yield
+        yield
         protocols = {}
         for record in data["analyses"]:
             protocol = record["metadata"].get("protocol", "OTHER")
@@ -175,7 +212,9 @@ class InvestigationViewMixin:
             "\n".join("{}: {:,}".format(k, v) for k, v in sorted(protocols.items())) or "No protocol records",
             "\n".join("{} · {:,} packets".format(row["source"], row["packet_count"]) for row in data["top_talkers"][:5]) or "No endpoint data",
             "\n".join("{}: {}".format("AI" if item["source_type"] == "ai" else "Heuristic", item.get("details", {}).get("label") or item.get("details", {}).get("message", "Observation")) for item in data["findings"][-5:]) or "No findings in this retained analysis.")
+        yield
         self._refresh_statistics_report()
+        yield
         self._update_overview()
         limitations = data.get('limitations', {})
         self.investigation_summary.config(text=self.investigation_summary.cget('text') +

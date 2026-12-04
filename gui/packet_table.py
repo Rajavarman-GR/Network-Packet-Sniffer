@@ -6,6 +6,7 @@ exchange data only through bounded queues. Lifecycle cleanup is owned by the
 application controller. Callback names remain compatible with the original UI.
 """
 
+import time
 import tkinter as tk
 from tkinter import ttk, filedialog, messagebox
 from core.parser import get_packet_metadata, get_payload_preview, matches_display_filter, packet_length
@@ -135,6 +136,19 @@ class PacketTableMixin:
                 row["sport"], row["dport"], row["length"], self._ai_label(row), activity)
 
     def _refresh_packet_table(self):
+        pending = getattr(self, "_packet_table_refresh_after_id", None)
+        on_done = None
+        if pending is not None:
+            self.root.after_cancel(pending)
+            self._packet_table_refresh_after_id = None
+            on_done = self._pending_table_refresh_done
+            self._pending_table_refresh_done = None
+        for _ in self._refresh_packet_table_steps():
+            pass
+        if on_done is not None:
+            on_done()
+
+    def _refresh_packet_table_steps(self):
         children = self.packet_table.get_children()
         if children:
             self.packet_table.delete(*children)
@@ -147,12 +161,37 @@ class PacketTableMixin:
                 reverse=self.current_sort_desc,
             )
 
-        for row in rows[-MAX_VISIBLE_PACKET_ROWS:]:
+        for index, row in enumerate(rows[-MAX_VISIBLE_PACKET_ROWS:]):
             self.packet_table.insert("", "end", iid=str(row["id"]), values=self._row_values(row), tags=self._row_tags(row))
+            if index % 128 == 127:
+                yield
 
         if self.config.get("auto_scroll", True):
             self.packet_table.yview_moveto(1)
         self._update_result_label(min(len(rows), MAX_VISIBLE_PACKET_ROWS))
+
+    def _start_loaded_packet_table_refresh(self, on_done):
+        """Populate imported rows in bounded Tk callbacks."""
+        steps = self._refresh_packet_table_steps()
+        source_id = self.capture_source_id
+        self._pending_table_refresh_done = on_done
+
+        def advance():
+            self._packet_table_refresh_after_id = None
+            if self._closing or self.capture_source_id != source_id:
+                self._pending_table_refresh_done = None
+                return
+            deadline = time.perf_counter() + 0.015
+            try:
+                while time.perf_counter() < deadline:
+                    next(steps)
+            except StopIteration:
+                self._pending_table_refresh_done = None
+                on_done()
+                return
+            self._packet_table_refresh_after_id = self.root.after(5, advance)
+
+        advance()
 
     @staticmethod
     def _ai_label(row):
