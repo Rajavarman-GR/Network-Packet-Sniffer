@@ -40,3 +40,28 @@ Repeating the same 50,000-packet traced workload with full `gc.collect()` every 
 No trusted 23-feature runtime model artifact was present. Dashboard startup left `joblib` and `sklearn` unloaded. A separate fresh-process import of both optional libraries took 2.27 s and reached 112.3 MB RSS; this is an import-cost illustration, not model initialization or inference latency. Local loopback capture failed because Npcap denied permission for its loopback device; live capture CPU and RSS were not measured. Fresh-process startup samples do not distinguish true cold and warm OS file-cache states.
 
 Normal startup with Scapy interface discovery enabled stalled for more than 20 seconds before the Tk window was created. A timed traceback located the stall in Scapy's Windows libpcap interface reload during import. The offline harness avoids that environment-dependent path. It is therefore not evidence of normal cold or warm launch time on this machine.
+
+## Startup and driver follow-up
+
+The earlier normal startup benchmark timed out beyond 20 seconds. A timed Python traceback showed `gui.main_window` importing `ai.detector` / `ai.model_loader` / `ai.feature_extractor`, then `scapy.all`, then `scapy.arch.windows.WindowsInterfacesProvider.reload` and `scapy.arch.libpcap.load_winpcapy`. The blocking work was interface reload, not Tk creation. The toolbar's `get_network_interfaces()` uses psutil and is not the import-time blocker. The GUI also has other Scapy imports through parser, decoder, PCAP, sniffer, and investigation modules.
+
+After deferring Scapy's socket setup, three normal fresh-process startup samples reached a ready Tk window in 2.388, 1.359, and 2.109 seconds (median 2.109). A later five-run set measured 1.204, 1.238, 1.178, 1.269, and 1.191 seconds (median 1.204); import-stage median 0.966 seconds and Tk construction median 0.251 seconds. File cache and host load were not controlled, so the first and later samples are not formal cold/warm results. The before result is a timeout threshold, not an exact elapsed time. `python -m benchmarks.benchmark_startup --repeats 5` reproduces the after measurement.
+
+`python -m benchmarks.benchmark_import_graph` reported cumulative import time of about 584 ms for `gui.main_window`, 507 ms for `core.scapy_bootstrap`, and 384 ms for `scapy.all` in one fresh-process `-X importtime` run. These nested cumulative times must not be added. Driver initialization on a daemon worker took about 3.49 seconds in one four-second Tk observation, while the maximum Tk update gap was 27 ms. A second four-second observation left the worker running but still serviced Tk with a 42 ms maximum gap. Native driver calls cannot be interrupted by Python; cancellation prevents opening a capture device after setup returns, and the UI reports a timeout after eight seconds. No multiprocessing layer was added.
+
+Scapy is 2.7.0. The installed Npcap `wpcap.dll` reports file version 1.10.6; an Npcap product version was not confirmed. The `npcap` kernel service was running. The Npcap registry setting `AdminOnly` was 1. An earlier loopback check failed with a device permission error. The same local loopback check later passed through deferred setup, including three start/stop cycles and worker cleanup, in the available execution context. This does not establish that an ordinary non-admin session can capture. No driver or security setting was changed.
+
+## GC interval follow-up
+
+All intervals below use the generated offline Ethernet/IP/UDP PCAP and `tracemalloc`. These are single runs, with RSS sampled by batch.
+
+| 50,000 packets; 10,000 retained | Peak RSS | Elapsed | Scheduled full collections | Total scheduled GC pause | Longest scheduled GC pause |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| No scheduled GC | 442.0 MB | 76.67 s | 0 | 0 | 0 |
+| Every 1,000 throughout | 207.6 MB | 50.76 s | 50 | Not recorded | Not recorded |
+| Every 1,024 after retention fills | 206.2 MB | 66.92 s | 39 | 5.03 s | 0.168 s |
+| Every 2,048 after retention fills | 218.5 MB | 64.90 s | 20 | 2.91 s | 0.162 s |
+
+At 10,000 packets and a 10,000-packet retention limit, collecting every 512, 1,024, or 2,048 packets left peak RSS near 186 MB. The respective total measured pauses were 1.09, 0.52, and 0.23 seconds; longest pauses were 0.085, 0.086, and 0.076 seconds. The app now waits until retention fills, then collects at 2,048-packet boundaries. This preserves most of the measured 50,000-packet memory reduction with fewer pauses. Headless pause durations do not directly measure Tk event-loop delay.
+
+`python -m benchmarks.benchmark_gui_pcap_import --packets 20000` exercised the actual Tk event loop, PCAP worker, packet processing, investigation, selection, and shutdown with 10,000 retained records. One run took 33.11 seconds from opening the file through completed investigation; initial RSS was 117.4 MB and sampled peak RSS 271.7 MB. Five scheduled collections totaled 1.65 seconds and the longest took 0.380 seconds. The longest `root.update()` call was 0.879 seconds; it includes batch processing and investigation rendering, so it cannot be attributed solely to GC. Selection took 0.0033 seconds and shutdown 0.271 seconds. There is no comparable pre-change end-to-end Tk measurement, so this run establishes a current baseline, not a speedup.
