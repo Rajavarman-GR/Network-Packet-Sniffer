@@ -65,3 +65,15 @@ All intervals below use the generated offline Ethernet/IP/UDP PCAP and `tracemal
 At 10,000 packets and a 10,000-packet retention limit, collecting every 512, 1,024, or 2,048 packets left peak RSS near 186 MB. The respective total measured pauses were 1.09, 0.52, and 0.23 seconds; longest pauses were 0.085, 0.086, and 0.076 seconds. The app now waits until retention fills, then collects at 2,048-packet boundaries. This preserves most of the measured 50,000-packet memory reduction with fewer pauses. Headless pause durations do not directly measure Tk event-loop delay.
 
 `python -m benchmarks.benchmark_gui_pcap_import --packets 20000` exercised the actual Tk event loop, PCAP worker, packet processing, investigation, selection, and shutdown with 10,000 retained records. One run took 33.11 seconds from opening the file through completed investigation; initial RSS was 117.4 MB and sampled peak RSS 271.7 MB. Five scheduled collections totaled 1.65 seconds and the longest took 0.380 seconds. The longest `root.update()` call was 0.879 seconds; it includes batch processing and investigation rendering, so it cannot be attributed solely to GC. Selection took 0.0033 seconds and shutdown 0.271 seconds. There is no comparable pre-change end-to-end Tk measurement, so this run establishes a current baseline, not a speedup.
+# Final GUI import responsiveness measurements
+
+The final real-Tk benchmark uses generated PCAPs, a 10,000-packet retention limit, and the actual event loop. It checks retained packet order, selection, filtering over all retained records, and sorting after import. Times below are single runs on the same Windows host and include investigation; they are not controlled cold/warm comparisons. Callback profiling itself adds overhead.
+
+| Packets | Import and investigation | Longest `root.update()` | Tk P95 | Tk P99 | Sampled peak RSS | Longest full GC pause |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1,000 | 1.93 s | 0.308 s | unprofiled | unprofiled | unrecorded | unprofiled |
+| 10,000 | 18.51 s | 0.686 s | unprofiled | unprofiled | unrecorded | unprofiled |
+| 20,000 | 22.58 s | 0.312 s | 0.0396 s | 0.0587 s | 263.43 MB | 0.179 s |
+| 50,000 | 44.79 s | 0.350 s | 0.0192 s | 0.0520 s | 260.14 MB | 0.147 s |
+
+The earlier uninstrumented 20,000-packet run reached 0.879 s for its longest Tk update and took 33.11 s, with 271.7 MB sampled peak RSS. A subsequent instrumented pre-change run peaked at 0.375 s. These divergent baselines show substantial run variation; the new 0.312 s sample is encouraging but does not establish a general speedup. The 50 ms worst-case target remains unmet. `root.update()` may dispatch multiple callbacks, so its duration is not the duration of one callback.
