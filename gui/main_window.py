@@ -29,6 +29,7 @@ from gui.investigation_view import InvestigationViewMixin
 from gui.app_controller import AppControllerMixin
 from gui.statusbar import StatusbarMixin
 from gui.critical_info_view import CriticalInfoMixin
+from core.critical_info import CaptureReview
 
 
 class PacketSnifferApp(MenuMixin, ToolbarMixin, PacketTableMixin, DetailsPanelMixin, StatisticsMixin, InvestigationViewMixin, CriticalInfoMixin, AppControllerMixin, StatusbarMixin):
@@ -80,6 +81,7 @@ class PacketSnifferApp(MenuMixin, ToolbarMixin, PacketTableMixin, DetailsPanelMi
         self.pcap_loading = False
         self.investigation_engine = InvestigationEngine(self._configured_max_packets())
         self.investigation_data = None
+        self.capture_review = CaptureReview()
         self.investigation_busy = False
         self.investigation_generation = 0
         self.investigation_cancel_event = threading.Event()

@@ -1,6 +1,9 @@
 import unittest
+import sys
+from types import SimpleNamespace
+from unittest.mock import patch
 
-from core.critical_info import packet_assessment, review_investigation
+from core.critical_info import CaptureReview, packet_assessment, review_investigation
 
 
 class CriticalInfoTests(unittest.TestCase):
@@ -48,6 +51,36 @@ class CriticalInfoTests(unittest.TestCase):
 
     def test_empty_review(self):
         self.assertEqual([], review_investigation(None)["cards"])
+
+    def test_full_capture_retains_signal_counts_but_only_links_retained_packets(self):
+        capture = CaptureReview()
+        payload = SimpleNamespace(analyze_payload_findings=lambda packet: [])
+        with patch.dict(sys.modules, {"core.decoder": payload}):
+            for pid, signal in ((1, "20 TCP SYN attempts from a."),
+                                (2, "a contacted 20 distinct TCP destination ports."),
+                                (3, "101 packets from a (high rate threshold: 100).")):
+                capture.observe({"id": pid, "src": "a", "dst": "b", "timestamp": "10:00",
+                                 "heuristic_findings": [signal], "packet": None})
+        report = {"packet_count": 1, "flows": [], "findings": []}
+        cases = review_investigation(report, [{"id": 3}], capture_review=capture.snapshot())
+        self.assertIn("3 imported packets", cases["summary"])
+        self.assertEqual("Review first", cases["cards"][0]["priority"])
+        self.assertEqual("Review first", cases["cards"][1]["priority"])
+        self.assertIsNone(cases["cards"][0]["packet_id"])
+        self.assertEqual("Context", cases["cards"][-1]["priority"])
+
+    def test_capture_review_pins_early_credential_sample(self):
+        capture = CaptureReview()
+        packet = SimpleNamespace(time=10)
+        payload = SimpleNamespace(analyze_payload_findings=lambda packet: [{
+            "category": "cleartext_credentials", "message": "Cleartext FTP USER command detected."}])
+        with patch.dict(sys.modules, {"core.decoder": payload}):
+            self.assertTrue(capture.observe({"id": 1, "packet": packet, "length": 64,
+                "src": "a", "dst": "b", "heuristic_findings": []}))
+        case = review_investigation({"packet_count": 1, "flows": [], "findings": []},
+                                    [], capture_review=capture.snapshot())["cards"][0]
+        self.assertEqual("Investigate", case["priority"])
+        self.assertEqual(1, case["packet_id"])
 
 
 if __name__ == "__main__":

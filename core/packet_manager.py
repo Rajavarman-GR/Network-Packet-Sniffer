@@ -10,6 +10,7 @@ class PacketManager:
 		self.max_packets = min(MAX_RETAINED_PACKETS, max(1, int(max_packets)))
 		self._packets = deque()
 		self._by_id = {}
+		self._pinned = {}
 		self._next_id = 1
 
 	def add(self, packet, metadata):
@@ -27,7 +28,14 @@ class PacketManager:
 			packet_id = int(packet_id)
 		except (TypeError, ValueError):
 			return None
-		return self._by_id.get(packet_id)
+		return self._by_id.get(packet_id) or self._pinned.get(packet_id)
+
+	def pin(self, record):
+		"""Keep a small explicit evidence sample outside the rolling display window."""
+		if len(self._pinned) >= 64:
+			return False
+		self._pinned[record["id"]] = record
+		return True
 
 	def update(self, packet_id, values):
 		record = self.get(packet_id)
@@ -42,6 +50,7 @@ class PacketManager:
 	def clear(self):
 		self._packets.clear()
 		self._by_id.clear()
+		self._pinned.clear()
 
 	def set_max_packets(self, max_packets):
 		self.max_packets = min(MAX_RETAINED_PACKETS, max(1, int(max_packets)))

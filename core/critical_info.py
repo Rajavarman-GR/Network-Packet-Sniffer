@@ -2,7 +2,9 @@
 
 from collections import Counter
 from datetime import datetime
+import math
 import re
+
 
 
 _RULES = (
@@ -37,6 +39,14 @@ def _time(record):
         return str(record.get("timestamp") or "Time unavailable")
 
 
+def _epoch(record):
+    try:
+        value = float(getattr(record.get("packet"), "time", None))
+        return value if math.isfinite(value) else None
+    except (ValueError, TypeError, OverflowError):
+        return None
+
+
 def _rule(text):
     for key, title, metric, pattern, guidance in _RULES:
         if key == "high_rate" and "high rate threshold:" not in text:
@@ -53,7 +63,72 @@ def _rule(text):
     return "other", "Behavioral observation", "Rule condition unavailable", "Inspect nearby packets and compare against known traffic."
 
 
-def review_investigation(data, records=(), limit=100):
+class CaptureReview:
+    """Bounded evidence summaries for the entire imported PCAP, including evicted packets."""
+
+    def __init__(self, max_groups=512):
+        self.max_groups = max_groups
+        self.groups = {}
+        self.samples = set()
+        self.omitted_groups = 0
+        self.packet_count = 0
+
+    def observe(self, record):
+        from core.decoder import analyze_payload_findings
+        self.packet_count += 1
+        sampled = False
+        source = str(record.get("src") or "Unknown")
+        for text in record.get("heuristic_findings", ()):
+            rule, title, context, guidance = _rule(str(text))
+            sampled |= self._add(("Behavioral heuristic", rule, source), record, title,
+                                 str(text).split(" Evidence packet IDs:")[0], context, guidance,
+                                 sample=rule in {"port_diversity", "syn_attempts"})
+        for finding in analyze_payload_findings(record.get("packet")):
+            category = finding.get("category") or "other"
+            message = str(finding.get("message") or category)
+            # Preserve distinct command and file types; collapse variable length base64 matches.
+            rule = category if category == "encoded_data" else category + ":" + message
+            sampled |= self._add(("Decoder heuristic", rule, source), record,
+                                 message, message,
+                                 "Payload pattern or protocol command; inspect the supporting packet.",
+                                 "Check the full conversation and authorized activity before reaching a conclusion.",
+                                 sample=category in {"cleartext_credentials", "embedded_file"})
+        return sampled
+
+    def _add(self, key, record, title, trigger, context, guidance, sample=False):
+        case = self.groups.get(key)
+        if case is None:
+            if len(self.groups) >= self.max_groups:
+                self.omitted_groups += 1
+                return False
+            sample = (sample and record.get("packet") is not None and len(self.samples) < 64
+                      and int(record.get("length") or 0) <= 65536)
+            case = {"kind": key[0], "rule": key[1], "title": title, "trigger": trigger,
+                    "threshold": context, "guidance": guidance, "source": key[2],
+                    "destination": str(record.get("dst") or "Unknown"), "count": 0,
+                    "packet_ids": [], "first_seen": _time(record), "last_seen": _time(record),
+                    "first_epoch": _epoch(record), "last_epoch": _epoch(record),
+                    "evidence_ids": [], "capture_wide": True,
+                    "sample_id": record["id"] if sample else None}
+            self.groups[key] = case
+            if sample:
+                self.samples.add(record["id"])
+        else:
+            sample = False
+        case["count"] += 1
+        case["last_seen"] = _time(record)
+        case["last_epoch"] = _epoch(record)
+        case["packet_ids"].append(record["id"])
+        if len(case["packet_ids"]) > 20:
+            del case["packet_ids"][0]
+        return sample
+
+    def snapshot(self):
+        return {"packet_count": self.packet_count, "omitted_groups": self.omitted_groups,
+                "cases": [{**case, "packet_ids": list(case["packet_ids"])} for case in self.groups.values()]}
+
+
+def review_investigation(data, records=(), limit=100, capture_review=None):
     """Group repeated alerts into review cases with time, cause and packet references."""
     if not data:
         return {"cards": [], "flows": [], "summary": "Open a PCAP to analyze retained packets automatically."}
@@ -72,7 +147,7 @@ def review_investigation(data, records=(), limit=100):
         if evidence_id and evidence_id not in case["evidence_ids"]:
             case["evidence_ids"].append(evidence_id)
 
-    for row in records:
+    for row in (() if capture_review else records):
         for observation in row.get("heuristic_findings", ()):
             text = str(observation)
             rule, title, context, guidance = _rule(text)
@@ -80,7 +155,7 @@ def review_investigation(data, records=(), limit=100):
                 text.split(" Evidence packet IDs:")[0], context, guidance, row["id"])
     for finding in data.get("findings", ()):
         detail = finding.get("details") or {}
-        if not isinstance(detail, dict):
+        if not isinstance(detail, dict) or (capture_review and finding.get("source_type") != "ai"):
             continue
         is_model = finding.get("source_type") == "ai"
         pid = finding.get("packet_id")
@@ -105,6 +180,12 @@ def review_investigation(data, records=(), limit=100):
                       "first_seen": min(times) if times else "Time unavailable",
                       "last_seen": max(times) if times else "Time unavailable",
                       "evidence_ids": evidence_ids[:10]})
+    if capture_review:
+        for item in capture_review["cases"]:
+            linked = [pid for pid in item["packet_ids"] if str(pid) in by_id]
+            if item.get("sample_id") is not None and item["sample_id"] not in linked:
+                linked.insert(0, item["sample_id"])
+            cards.append({**item, "packet_ids": linked, "packet_id": linked[-1] if linked else None})
     limits = data.get("limitations") or {}
     if any(stream.get("gaps") for stream in data.get("streams", ())):
         cards.append({"kind": "Data quality", "title": "TCP stream gaps", "trigger":
@@ -118,13 +199,48 @@ def review_investigation(data, records=(), limit=100):
             "guidance": "Review capture limits and repeat analysis if the missing interval matters.",
             "packet_id": None, "packet_ids": [], "source": "—", "destination": "—", "count": 0,
             "first_seen": "—", "last_seen": "—", "evidence_ids": []})
-    cards.sort(key=lambda case: ({"Behavioral heuristic": 0, "Decoder heuristic": 1,
-                                 "ML prediction": 2, "Data quality": 3}.get(case["kind"], 4), -case["count"]))
+    rules_by_source = {}
+    for case in cards:
+        if case["kind"] == "Behavioral heuristic":
+            rule = case.get("rule") or _rule(case["trigger"])[0]
+            rules_by_source.setdefault(case["source"], {})[rule] = case
+    for case in cards:
+        rule = case.get("rule") or (_rule(case["trigger"])[0] if case["kind"] == "Behavioral heuristic" else "")
+        other_rule = "syn_attempts" if rule == "port_diversity" else "port_diversity"
+        other = rules_by_source.get(case["source"], {}).get(other_rule)
+        overlapping = (other is not None and (case.get("first_epoch") is None
+            or other.get("first_epoch") is None or
+            (case["first_epoch"] <= other["last_epoch"] + 10 and
+             other["first_epoch"] <= case["last_epoch"] + 10)))
+        if rule in {"port_diversity", "syn_attempts"} and overlapping:
+            case["priority"] = "Review first"
+            case["priority_reason"] = "Both distinct destination ports and repeated SYN attempts were observed from this source. Check connection responses."
+        elif case["kind"] == "Decoder heuristic" and (
+                "credential" in str(case.get("rule") or "").lower()
+                or "FTP USER" in case["trigger"] or "FTP PASS" in case["trigger"]):
+            case["priority"] = "Investigate"
+            case["priority_reason"] = "A cleartext credential-related command or header was observed; authorization and credential contents are not inferred."
+        elif case["kind"] == "Decoder heuristic" and (
+                case.get("rule") == "embedded_file" or "file signature" in case["trigger"]):
+            case["priority"] = "Investigate"
+            case["priority_reason"] = "An embedded file signature was observed; the file's safety and transfer outcome are unknown."
+        elif rule in {"syn_attempts", "port_diversity"} or case["kind"] == "ML prediction":
+            case["priority"] = "Investigate"
+            case["priority_reason"] = "One unconfirmed signal needs conversation context or independent corroboration."
+        else:
+            case["priority"] = "Context"
+            case["priority_reason"] = "This observation alone does not justify a high-priority alert."
+    cards.sort(key=lambda case: ({"Review first": 0, "Investigate": 1, "Context": 2}[case["priority"]],
+                                 -case["count"], case["title"]))
     flows = sorted(data.get("flows", ()), key=lambda flow: (-flow.get("packet_count", 0), -flow.get("total_bytes", 0)))
+    flows_by_packet = {}
+    for flow in flows:
+        for pid in flow.get("packet_ids", ()):
+            flows_by_packet[str(pid)] = flow
     for case in cards:
         ids = {str(pid) for pid in case["packet_ids"]}
-        case["related_flows"] = [flow for flow in flows if ids.intersection(
-            str(pid) for pid in flow.get("packet_ids", ()))][:3]
+        related = {id(flows_by_packet[pid]) for pid in ids if pid in flows_by_packet}
+        case["related_flows"] = [flow for flow in flows if id(flow) in related][:3]
         observations = []
         for category, fields in (("DNS", ("queried_domain", "record_type")),
                                  ("HTTP", ("method", "host", "path")),
@@ -138,9 +254,17 @@ def review_investigation(data, records=(), limit=100):
                     break
         case["observations"] = observations[:5]
     counts = Counter(case["kind"] for case in cards)
+    scope = (f"{capture_review['packet_count']:,} imported packets" if capture_review else
+             f"{data.get('packet_count', 0):,} retained packets")
+    priorities = Counter(case["priority"] for case in cards)
     return {"cards": cards[:limit], "flows": flows[:12],
-            "summary": (f"Automatically analyzed {data.get('packet_count', 0):,} retained packets · "
-                        f"{len(flows):,} conversations · {counts['Behavioral heuristic'] + counts['Decoder heuristic']} "
+            "summary": (f"Automatically analyzed {scope} · "
+                        f"{len(flows):,} retained conversations · {counts['Behavioral heuristic'] + counts['Decoder heuristic']} "
                         f"heuristic review cases · {counts['ML prediction']} model prediction groups · "
                         f"{counts['Data quality']} data quality notices. "
+                        f"{priorities['Review first']} review first · {priorities['Investigate']} investigate · "
+                        f"{priorities['Context']} context. "
+                        + (f"{capture_review['omitted_groups']} additional observations omitted at the group cap. "
+                           if capture_review and capture_review['omitted_groups'] else "") +
+                        (f"Only the last {len(records):,} packets have full conversation details. " if capture_review else "") +
                         "Review leads are not confirmed attacks; no alert does not mean safe traffic.")}

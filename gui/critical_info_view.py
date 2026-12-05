@@ -16,6 +16,10 @@ class CriticalInfoMixin:
         tk.Label(header, text="Triage · Retained Traffic", bg=PANEL_BG, fg="white",
                  font=(FONT_FAMILY, SIZES["font_subtitle"], "bold")).pack(side="left")
         tk.Button(header, text="Reanalyze", command=self.analyze_retained_packets).pack(side="right")
+        self.critical_show_context = tk.BooleanVar(value=False)
+        tk.Checkbutton(header, text="Show context observations", variable=self.critical_show_context,
+                       command=self._populate_critical_queue, bg=PANEL_BG, fg="white",
+                       selectcolor=TABLE_BG, activebackground=PANEL_BG).pack(side="right", padx=12)
         self.critical_summary = tk.Label(parent, text="Open a PCAP to analyze retained packets automatically.",
             bg=PANEL_BG, fg="white", wraplength=860, justify="left", anchor="w")
         self.critical_summary.pack(fill="x", padx=16, pady=(0, 8))
@@ -30,9 +34,9 @@ class CriticalInfoMixin:
                  font=(FONT_FAMILY, SIZES["font_small"], "bold")).pack(anchor="w", padx=4, pady=(2, 5))
         box = ttk.Frame(left)
         box.pack(fill="both", expand=True)
-        columns = ("Signal", "Observed source", "Alerts", "First seen", "Last seen")
+        columns = ("Priority", "Signal", "Observed source", "Hits", "First seen", "Last seen")
         self.critical_table = ttk.Treeview(box, columns=columns, show="headings", height=9)
-        for col, width in zip(columns, (230, 160, 65, 150, 150)):
+        for col, width in zip(columns, (95, 230, 160, 65, 150, 150)):
             self.critical_table.heading(col, text=col)
             self.critical_table.column(col, width=width, minwidth=60, anchor="w")
         vertical = ttk.Scrollbar(box, orient="vertical", command=self.critical_table.yview)
@@ -65,6 +69,7 @@ class CriticalInfoMixin:
         self.flow_map.bind("<Configure>", lambda event: self._draw_flow_map())
         self.flow_map.bind("<Button-1>", self._open_map_flow)
         self._critical_cases = {}
+        self._critical_model = {"cards": []}
         self._map_flow_ids = {}
         self._critical_flows = []
         self._set_critical_details("Select a finding to inspect its trigger, evidence and next step.")
@@ -76,20 +81,29 @@ class CriticalInfoMixin:
         self.critical_details.configure(state="disabled")
 
     def _render_critical_info(self, data):
-        model = review_investigation(data, self.packet_manager.records())
+        capture = self.capture_review.snapshot() if data and self.capture_review.packet_count else None
+        model = review_investigation(data, self.packet_manager.records(), capture_review=capture)
         self.critical_summary.config(text=model["summary"])
+        self._critical_model = model
+        self._populate_critical_queue()
+        self._critical_flows = model["flows"]
+        self._draw_flow_map()
+
+    def _populate_critical_queue(self):
+        model = self._critical_model
         existing = self.critical_table.get_children()
         if existing:
             self.critical_table.delete(*existing)
         self._critical_cases.clear()
-        for index, case in enumerate(model["cards"]):
+        visible = [case for case in model["cards"] if self.critical_show_context.get()
+                   or case["priority"] != "Context" or case["kind"] == "Data quality"]
+        for index, case in enumerate(visible):
             iid = str(index)
             self._critical_cases[iid] = case
             self.critical_table.insert("", "end", iid=iid,
-                values=(case["title"], case["source"], case["count"], case["first_seen"], case["last_seen"]))
-        self._critical_flows = model["flows"]
-        self._set_critical_details("Select a finding to inspect its trigger, evidence and next step." if model["cards"] else
-                                   "No review cases in the analyzed window. This does not establish that traffic is safe.")
+                values=(case["priority"], case["title"], case["source"], case["count"], case["first_seen"], case["last_seen"]))
+        self._set_critical_details("Select a finding to inspect why it was prioritized, the evidence and the next step." if visible else
+                                   "No findings meet the current review priority. Select 'Show context observations' to inspect weaker signals. This does not establish safety.")
         self._draw_flow_map()
 
     def _show_critical_case(self, event=None):
@@ -98,11 +112,14 @@ class CriticalInfoMixin:
         if case is None:
             return
         references = ", ".join("#" + str(pid) for pid in case["packet_ids"]) or "No retained packet link"
-        lines = [case["title"], "", "SOURCE", case["kind"], "", "WHY IT APPEARED",
+        lines = [case["title"], "", "PRIORITY", case["priority"] + " · " + case["priority_reason"],
+                 "", "SOURCE", case["kind"], "", "WHY IT APPEARED",
                  case["trigger"], "", "RULE OR MODEL CONTEXT", case["threshold"], "",
                  "OBSERVED TRAFFIC", f"{case['source']} → {case['destination']}",
                  f"Alerted packets: {case['count']} · {case['first_seen']} to {case['last_seen']}",
-                 "Evidence packet IDs: " + references]
+                 "Available supporting packet IDs: " + references]
+        if case.get("capture_wide") and case["count"] > len(case["packet_ids"]):
+            lines.append("This finding covers the full imported PCAP. Most older packet bytes were evicted; selected evidence samples are pinned, and only linked IDs can be opened here.")
         if case["evidence_ids"]:
             lines.append("Evidence IDs: " + ", ".join(case["evidence_ids"]))
         if case["related_flows"]:

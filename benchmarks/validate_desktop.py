@@ -88,6 +88,13 @@ def main():
             assert 'Automatically analyzed' in app.critical_summary.cget('text')
             assert app.critical_table.get_children()
             assert app._critical_flows
+            first_case = app.critical_table.get_children()[0]
+            app.critical_table.selection_set(first_case)
+            app._show_critical_case()
+            assert 'PRIORITY' in app.critical_details.get('1.0', 'end')
+            app.critical_show_context.set(True)
+            app._populate_critical_queue()
+            assert app.critical_table.get_children()
             assert any(o['protocol']=='TLS' for o in app.investigation_data['stream_observations'])
             assert any('GAP_DETECTED' in s['properties'] for s in app.investigation_data['streams'])
             first_flow = app.flow_table.get_children()[0]
