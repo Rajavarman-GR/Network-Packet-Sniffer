@@ -28,9 +28,10 @@ from gui.statistics_panel import StatisticsMixin
 from gui.investigation_view import InvestigationViewMixin
 from gui.app_controller import AppControllerMixin
 from gui.statusbar import StatusbarMixin
+from gui.critical_info_view import CriticalInfoMixin
 
 
-class PacketSnifferApp(MenuMixin, ToolbarMixin, PacketTableMixin, DetailsPanelMixin, StatisticsMixin, InvestigationViewMixin, AppControllerMixin, StatusbarMixin):
+class PacketSnifferApp(MenuMixin, ToolbarMixin, PacketTableMixin, DetailsPanelMixin, StatisticsMixin, InvestigationViewMixin, CriticalInfoMixin, AppControllerMixin, StatusbarMixin):
 
     def __init__(self, root):
         self.root = root
@@ -192,17 +193,19 @@ class PacketSnifferApp(MenuMixin, ToolbarMixin, PacketTableMixin, DetailsPanelMi
         self.flows_view = tk.Frame(self.workspace, bg=PANEL_BG)
         self.investigation_view = tk.Frame(self.workspace, bg=PANEL_BG)
         self.analysis_stats_view = tk.Frame(self.workspace, bg=PANEL_BG)
+        self.critical_info_view = tk.Frame(self.workspace, bg=PANEL_BG)
         self.workspace.add(self.overview_view, text="Dashboard")
         self.workspace.add(self.packet_view, text="Packet Explorer")
         self.workspace.add(self.ai_view, text="AI Intelligence")
         self.workspace.add(self.flows_view, text="Network Flows")
         self.workspace.add(self.investigation_view, text="Investigation")
         self.workspace.add(self.analysis_stats_view, text="Statistics")
+        self.workspace.add(self.critical_info_view, text="Critical Info")
         self.workspace.bind("<<NotebookTabChanged>>", self._on_workspace_change)
         for label, target in (("Dashboard", self.overview_view), ("Live Capture", self.overview_view),
                               ("Packet Explorer", self.packet_view), ("AI Intelligence", self.ai_view),
                               ("Network Flows", self.flows_view), ("Investigation", self.investigation_view),
-                              ("Statistics", self.analysis_stats_view)):
+                              ("Statistics", self.analysis_stats_view), ("Critical Info", self.critical_info_view)):
             tk.Button(self.sidebar, text=label, anchor="w", relief="flat", padx=14,
                       command=lambda frame=target: self.workspace.select(frame)).pack(fill="x", padx=6, pady=2)
         tk.Button(self.sidebar, text="Settings", anchor="w", relief="flat", padx=14,
@@ -223,6 +226,7 @@ class PacketSnifferApp(MenuMixin, ToolbarMixin, PacketTableMixin, DetailsPanelMi
         self.create_packet_table()
         self.create_packet_details()
         self.create_statistics()
+        self.create_critical_info()
         self.create_investigation_views()
         self.create_ai_workspace()
 

@@ -16,6 +16,7 @@ from tkinter import ttk, filedialog, messagebox
 import scapy.all as scapy
 from ai.feature_extractor import extract_features
 from core.capture_diagnostics import describe_capture_error
+from core.critical_info import packet_assessment
 from core.filter_engine import build_bpf_filter
 from core.interfaces import get_network_interfaces, resolve_scapy_interface
 from core.pcap import iter_pcap_batches
@@ -127,6 +128,7 @@ class AppControllerMixin:
             item_id = str(packet_id)
             if self.packet_table.exists(item_id):
                 self.packet_table.set(item_id, "AI", self._ai_label(record))
+                self.packet_table.set(item_id, "Assessment", packet_assessment(record))
                 record_tags = self._row_tags(record)
                 self.packet_table.item(item_id, tags=record_tags)
             if self.packet_table.selection() and self.packet_table.selection()[0] == item_id:
@@ -628,6 +630,7 @@ class AppControllerMixin:
             except queue.Empty:
                 break
         if defer_expensive_ui:
+            self._render_critical_info(None)
             return
         self._render_investigation_views(None)
         self.packet_details.configure(state="normal")
