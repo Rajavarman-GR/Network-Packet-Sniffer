@@ -5,7 +5,8 @@ A passive Python desktop workbench for authorized network traffic inspection. Ca
 ## Capabilities
 
 - Live capture with Scapy and offline PCAP loading in cancellable batches; search, filter, inspect, and export retained packets.
-- Six Tkinter workspaces with sidebar navigation: **Dashboard**, **Packet Explorer**, **AI Intelligence**, **Network Flows**, **Investigation**, and **Statistics**, plus settings and packet-decoder dialogs.
+- Seven Tkinter workspaces with sidebar navigation: **Dashboard**, **Packet Explorer**, **AI Intelligence**, **Network Flows**, **Investigation**, **Statistics**, and **Critical Info**, plus settings and packet-decoder dialogs.
+- PCAP import automatically investigates retained packets. Critical Info summarizes evidence-based review leads and capture limitations, with an interactive map of the busiest conversations and links to source packets. Refresh analysis to incorporate ML results that arrived after import.
 - Selected packets open an evidence-grounded explanation with Beginner, Analyst and Technical levels. The complete field decoder remains available.
 - Dashboard chart tabs use retained packet timestamps, byte lengths, protocols, and endpoints; source-to-destination pairs are shown without assuming local traffic direction.
 - Bounded behavioral heuristics highlight high source packet rates, destination-port variation, and repeated TCP SYN attempts. These observations are distinct from optional ML predictions.

@@ -2,8 +2,11 @@
 
 Run with python -m benchmarks.validate_desktop on a host with Tk/display support.
 No live traffic is generated or captured by this harness.
+Set NPS_DESKTOP_FIXTURE_DIR to an existing writable directory if the project
+directory denies creation of temporary PCAP fixtures.
 """
 import json
+import os
 from pathlib import Path
 import tempfile
 import time
@@ -38,7 +41,17 @@ def pump(root, predicate, timeout=20):
 
 def main():
     failures, results = [], []
-    with tempfile.TemporaryDirectory(dir=Path.cwd(),prefix='.desktop-validation-') as temporary:
+    # Some managed Windows workspaces disallow fixture creation under the repo.
+    # An explicit writable parent keeps the harness usable without changing
+    # which packets are generated or weakening its assertions.
+    fixture_parent = os.environ.get('NPS_DESKTOP_FIXTURE_DIR')
+    if fixture_parent is not None:
+        parent = Path(fixture_parent).expanduser()
+        if not parent.is_dir():
+            raise ValueError('NPS_DESKTOP_FIXTURE_DIR must name an existing directory')
+    else:
+        parent = Path.cwd()
+    with tempfile.TemporaryDirectory(dir=parent, prefix='.desktop-validation-') as temporary:
         directory = Path(temporary)
         root = tk.Tk()
         root.withdraw()
@@ -46,9 +59,9 @@ def main():
         app = PacketSnifferApp(root)
         try:
             assert app.ai_thread is None, 'Harness expects default runtime model to be absent'
-            assert len(app.workspace.tabs()) == 6
+            assert len(app.workspace.tabs()) == 7
             assert app.ai_description.cget('text').startswith('ML Model: Not configured')
-            results.append('Startup without model; six actual Tk workspaces constructed')
+            results.append('Startup without model; seven actual Tk workspaces constructed')
             first = b'GET /test HTTP/1.1\r\nHo'
             packets = []
             for seq, payload in ((1,first),(1+len(first),b'st: example.test\r\n\r\n'),(1,first)):
@@ -72,6 +85,9 @@ def main():
             assert app.investigation_data['stream_observations'][0]['host']=='example.test'
             assert app.investigation_data['streams'][0]['retransmissions']>0
             assert app.evidence_tables['TCP Streams'].get_children()
+            assert 'Automatically analyzed' in app.critical_summary.cget('text')
+            assert app.critical_table.get_children()
+            assert app._critical_flows
             assert any(o['protocol']=='TLS' for o in app.investigation_data['stream_observations'])
             assert any('GAP_DETECTED' in s['properties'] for s in app.investigation_data['streams'])
             first_flow = app.flow_table.get_children()[0]

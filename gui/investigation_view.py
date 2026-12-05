@@ -151,6 +151,7 @@ class InvestigationViewMixin:
         if data is not None:
             yield
         if data is None:
+            self._render_critical_info(None)
             self._set_flow_explanation("Select a conversation after analyzing retained packets.")
             self.flow_empty_label.pack(fill="x", padx=14, pady=(0, 10), before=self.flow_box)
             self.investigation_summary.config(text="No investigation results yet. Analysis covers retained packets only.")
@@ -216,6 +217,7 @@ class InvestigationViewMixin:
         self._refresh_statistics_report()
         yield
         self._update_overview()
+        self._render_critical_info(data)
         limitations = data.get('limitations', {})
         self.investigation_summary.config(text=self.investigation_summary.cget('text') +
             ' · {} streams · AI absent: {} · Cancelled: {} · Discarded lifetimes: {}'.format(

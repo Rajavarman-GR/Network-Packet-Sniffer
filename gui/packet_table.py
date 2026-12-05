@@ -11,6 +11,7 @@ import tkinter as tk
 from tkinter import ttk, filedialog, messagebox
 from core.parser import get_packet_metadata, get_payload_preview, matches_display_filter, packet_length
 from core.explanations import PROTOCOL_EXPLANATIONS
+from core.critical_info import packet_assessment
 
 MAX_VISIBLE_PACKET_ROWS = 2000
 from utils.constants import (
@@ -64,7 +65,7 @@ class PacketTableMixin:
         )
         self.result_label.pack(fill="x", padx=15, pady=(4, 0))
 
-        columns = ("#", "Time", "Source", "Destination", "Protocol", "Src Port", "Dst Port", "Length", "AI", "Activity")
+        columns = ("#", "Time", "Source", "Destination", "Protocol", "Src Port", "Dst Port", "Length", "AI", "Assessment", "Activity")
         table_frame = tk.Frame(self.left_panel, bg=PANEL_BG)
         table_frame.pack(fill="both", expand=True, padx=10, pady=6)
         self.packet_table = ttk.Treeview(table_frame, columns=columns, show="headings")
@@ -79,6 +80,7 @@ class PacketTableMixin:
             "Dst Port": 80,
             "Length": 80,
             "AI": 100,
+            "Assessment": 160,
             "Activity": 240,
         }
 
@@ -133,7 +135,7 @@ class PacketTableMixin:
         protocol = row.get("protocol", "OTHER")
         activity = PROTOCOL_EXPLANATIONS.get(protocol, ("", "Protocol details available in the inspector."))[1]
         return (row["id"], row["timestamp"], row["src"], row["dst"], protocol,
-                row["sport"], row["dport"], row["length"], self._ai_label(row), activity)
+                row["sport"], row["dport"], row["length"], self._ai_label(row), packet_assessment(row), activity)
 
     def _refresh_packet_table(self):
         pending = getattr(self, "_packet_table_refresh_after_id", None)
@@ -270,6 +272,7 @@ class PacketTableMixin:
             "Dst Port": row["dport"],
             "Length": row["length"],
             "AI": self._ai_label(row),
+            "Assessment": packet_assessment(row),
             "Activity": PROTOCOL_EXPLANATIONS.get(row.get("protocol"), ("", ""))[1],
         }.get(column_name, "")
 
