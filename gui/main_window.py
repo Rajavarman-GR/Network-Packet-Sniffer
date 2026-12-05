@@ -180,13 +180,8 @@ class PacketSnifferApp(MenuMixin, ToolbarMixin, PacketTableMixin, DetailsPanelMi
         self.body = tk.Frame(self.root, bg=DARK_BG)
         self.body.pack(fill="both", expand=True, padx=10, pady=10)
 
-        self.sidebar = tk.Frame(self.body, width=180, bg=HEADER_BG)
-        self.sidebar.pack(side="left", fill="y", padx=(0, 10))
-        self.sidebar.pack_propagate(False)
-        tk.Label(self.sidebar, text="WORKSPACES", bg=HEADER_BG, fg="#9CA3AF",
-                 font=(FONT_FAMILY, SIZES["font_small"], "bold")).pack(anchor="w", padx=14, pady=(16, 10))
         self.workspace = ttk.Notebook(self.body)
-        self.workspace.pack(side="left", fill="both", expand=True)
+        self.workspace.pack(fill="both", expand=True)
         self.overview_view = tk.Frame(self.workspace, bg=PANEL_BG)
         self.packet_view = tk.Frame(self.workspace, bg=PANEL_BG)
         self.ai_view = tk.Frame(self.workspace, bg=PANEL_BG)
@@ -202,16 +197,6 @@ class PacketSnifferApp(MenuMixin, ToolbarMixin, PacketTableMixin, DetailsPanelMi
         self.workspace.add(self.analysis_stats_view, text="Statistics")
         self.workspace.add(self.critical_info_view, text="Critical Info")
         self.workspace.bind("<<NotebookTabChanged>>", self._on_workspace_change)
-        for label, target in (("Dashboard", self.overview_view), ("Live Capture", self.overview_view),
-                              ("Packet Explorer", self.packet_view), ("AI Intelligence", self.ai_view),
-                              ("Network Flows", self.flows_view), ("Investigation", self.investigation_view),
-                              ("Statistics", self.analysis_stats_view), ("Critical Info", self.critical_info_view)):
-            tk.Button(self.sidebar, text=label, anchor="w", relief="flat", padx=14,
-                      command=lambda frame=target: self.workspace.select(frame)).pack(fill="x", padx=6, pady=2)
-        tk.Button(self.sidebar, text="Settings", anchor="w", relief="flat", padx=14,
-                  command=self.open_settings).pack(fill="x", padx=6, pady=(18, 2))
-        tk.Button(self.sidebar, text="Getting Started", anchor="w", relief="flat", padx=14,
-                  command=self.show_beginner_guide).pack(fill="x", padx=6, pady=2)
 
         self.packet_panes = ttk.Panedwindow(self.packet_view, orient="horizontal")
         self.packet_panes.pack(fill="both", expand=True)
@@ -369,15 +354,9 @@ class PacketSnifferApp(MenuMixin, ToolbarMixin, PacketTableMixin, DetailsPanelMi
         self.body.configure(bg=tokens["background"])
         self.header.configure(bg=tokens["navigation"])
         self.toolbar.configure(bg=tokens["surface"])
-        self.sidebar.configure(bg=tokens["navigation"])
         for canvas in (getattr(self, "overview_scroll_canvas", None), getattr(self, "ai_scroll_canvas", None)):
             if canvas is not None:
                 canvas.configure(bg=tokens["surface"])
-        for child in self.sidebar.winfo_children():
-            try:
-                child.configure(bg=tokens["navigation"], fg=tokens["text"])
-            except tk.TclError:
-                pass
         for child in self.header.winfo_children():
             if child is self.capture_state_badge:
                 continue

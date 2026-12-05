@@ -22,7 +22,29 @@ class CriticalInfoTests(unittest.TestCase):
         self.assertEqual(1, len(result["flows"]))
         self.assertEqual(2, result["cards"][0]["packet_id"])
         self.assertTrue(any(c["packet_id"] is None for c in result["cards"]))
-        self.assertTrue(any(c["kind"] == "Capture limitation" for c in result["cards"]))
+        self.assertTrue(any(c["kind"] == "Data quality" for c in result["cards"]))
+
+    def test_groups_repeated_alerts_with_traceable_rule_and_model_separation(self):
+        records = [
+            {"id": 1, "src": "10.0.0.1", "dst": "10.0.0.2", "timestamp": "10:00",
+             "heuristic_findings": ["10 TCP SYN attempts from 10.0.0.1. Evidence packet IDs: 1"]},
+            {"id": 2, "src": "10.0.0.1", "dst": "10.0.0.3", "timestamp": "10:01",
+             "heuristic_findings": ["11 TCP SYN attempts from 10.0.0.1. Evidence packet IDs: 1, 2"]},
+        ]
+        data = {"packet_count": 2, "flows": [{"source": "10.0.0.1", "destination": "10.0.0.2",
+                "packet_ids": [1], "packet_count": 1, "total_bytes": 64}],
+                "dns": [{"packet_id": 1, "queried_domain": "example.test", "record_type": "A"}], "findings": [
+            {"source_type": "ai", "packet_id": 2, "kind": "SUSPICIOUS",
+             "details": {"label": "SUSPICIOUS"}}]}
+        cases = review_investigation(data, records)["cards"]
+        self.assertEqual(2, len(cases))
+        self.assertEqual("Behavioral heuristic", cases[0]["kind"])
+        self.assertEqual([1, 2], cases[0]["packet_ids"])
+        self.assertEqual(64, cases[0]["related_flows"][0]["total_bytes"])
+        self.assertIn("example.test", cases[0]["observations"][0])
+        self.assertEqual("Observed tcp syn attempts: 10", cases[0]["threshold"])
+        self.assertEqual("ML prediction", cases[1]["kind"])
+        self.assertIn("not a confirmed attack", cases[1]["trigger"])
 
     def test_empty_review(self):
         self.assertEqual([], review_investigation(None)["cards"])

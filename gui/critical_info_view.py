@@ -1,4 +1,4 @@
-"""Automatic PCAP review and a bounded, interactive conversation map."""
+"""Analyst triage: observed trigger, supporting packets and related conversations."""
 
 import tkinter as tk
 from tkinter import ttk
@@ -11,22 +11,30 @@ from utils.theme import FONT_FAMILY, SIZES
 class CriticalInfoMixin:
     def create_critical_info(self):
         parent = self.critical_info_view
-        tk.Label(parent, text="Critical Info · Automatic Review", bg=PANEL_BG, fg="white",
-                 font=(FONT_FAMILY, SIZES["font_subtitle"], "bold")).pack(anchor="w", padx=16, pady=(14, 5))
+        header = tk.Frame(parent, bg=PANEL_BG)
+        header.pack(fill="x", padx=14, pady=(12, 5))
+        tk.Label(header, text="Triage · Retained Traffic", bg=PANEL_BG, fg="white",
+                 font=(FONT_FAMILY, SIZES["font_subtitle"], "bold")).pack(side="left")
+        tk.Button(header, text="Reanalyze", command=self.analyze_retained_packets).pack(side="right")
         self.critical_summary = tk.Label(parent, text="Open a PCAP to analyze retained packets automatically.",
-            bg=PANEL_BG, fg="white", wraplength=900, justify="left", anchor="w")
+            bg=PANEL_BG, fg="white", wraplength=860, justify="left", anchor="w")
         self.critical_summary.pack(fill="x", padx=16, pady=(0, 8))
-        tk.Button(parent, text="Refresh analysis (including recent ML results)",
-                  command=self.analyze_retained_packets).pack(anchor="w", padx=16, pady=(0, 8))
-        tk.Label(parent, text="Review leads · double-click a packet to inspect its evidence", bg=PANEL_BG,
-                 fg="white").pack(anchor="w", padx=16)
-        box = ttk.Frame(parent)
-        box.pack(fill="both", expand=True, padx=14, pady=6)
-        columns = ("Type", "Observation", "Why review", "Packet")
-        self.critical_table = ttk.Treeview(box, columns=columns, show="headings", height=7)
-        for col, width in zip(columns, (155, 280, 520, 75)):
+
+        panes = ttk.Panedwindow(parent, orient="horizontal")
+        panes.pack(fill="both", expand=True, padx=12, pady=4)
+        left = tk.Frame(panes, bg=PANEL_BG)
+        right = tk.Frame(panes, bg=PANEL_BG)
+        panes.add(left, weight=3)
+        panes.add(right, weight=2)
+        tk.Label(left, text="REVIEW QUEUE", bg=PANEL_BG, fg="white",
+                 font=(FONT_FAMILY, SIZES["font_small"], "bold")).pack(anchor="w", padx=4, pady=(2, 5))
+        box = ttk.Frame(left)
+        box.pack(fill="both", expand=True)
+        columns = ("Signal", "Observed source", "Alerts", "First seen", "Last seen")
+        self.critical_table = ttk.Treeview(box, columns=columns, show="headings", height=9)
+        for col, width in zip(columns, (230, 160, 65, 150, 150)):
             self.critical_table.heading(col, text=col)
-            self.critical_table.column(col, width=width, anchor="w")
+            self.critical_table.column(col, width=width, minwidth=60, anchor="w")
         vertical = ttk.Scrollbar(box, orient="vertical", command=self.critical_table.yview)
         horizontal = ttk.Scrollbar(box, orient="horizontal", command=self.critical_table.xview)
         self.critical_table.configure(yscrollcommand=vertical.set, xscrollcommand=horizontal.set)
@@ -35,16 +43,37 @@ class CriticalInfoMixin:
         horizontal.grid(row=1, column=0, sticky="ew")
         box.grid_rowconfigure(0, weight=1)
         box.grid_columnconfigure(0, weight=1)
+        self.critical_table.bind("<<TreeviewSelect>>", self._show_critical_case)
         self.critical_table.bind("<Double-1>", self._open_critical_packet)
-        tk.Label(parent, text="Conversation map · arrows show observed participants, not attack paths",
-                 bg=PANEL_BG, fg="white").pack(anchor="w", padx=16, pady=(8, 2))
+
+        tk.Label(right, text="WHY WAS THIS FLAGGED?", bg=PANEL_BG, fg="white",
+                 font=(FONT_FAMILY, SIZES["font_small"], "bold")).pack(anchor="w", padx=8, pady=(2, 5))
+        details = ttk.Frame(right)
+        details.pack(fill="both", expand=True, padx=6)
+        self.critical_details = tk.Text(details, bg=TABLE_BG, fg="white", wrap="word", relief="flat",
+                                        padx=12, pady=10, state="disabled", height=10)
+        details_scroll = ttk.Scrollbar(details, orient="vertical", command=self.critical_details.yview)
+        self.critical_details.configure(yscrollcommand=details_scroll.set)
+        self.critical_details.pack(side="left", fill="both", expand=True)
+        details_scroll.pack(side="right", fill="y")
+        tk.Button(right, text="Open supporting packet", command=self._open_critical_packet).pack(anchor="e", padx=6, pady=6)
+
+        tk.Label(parent, text="TRAFFIC CONTEXT · busiest conversations (not attack paths)",
+                 bg=PANEL_BG, fg="white", font=(FONT_FAMILY, SIZES["font_small"], "bold")).pack(anchor="w", padx=16, pady=(10, 2))
         self.flow_map = tk.Canvas(parent, height=230, bg=TABLE_BG, highlightthickness=0)
-        self.flow_map.pack(fill="x", padx=14, pady=(0, 14))
+        self.flow_map.pack(fill="x", padx=14, pady=(0, 12))
         self.flow_map.bind("<Configure>", lambda event: self._draw_flow_map())
         self.flow_map.bind("<Button-1>", self._open_map_flow)
-        self._critical_packet_ids = {}
+        self._critical_cases = {}
         self._map_flow_ids = {}
         self._critical_flows = []
+        self._set_critical_details("Select a finding to inspect its trigger, evidence and next step.")
+
+    def _set_critical_details(self, content):
+        self.critical_details.configure(state="normal")
+        self.critical_details.delete("1.0", "end")
+        self.critical_details.insert("end", content)
+        self.critical_details.configure(state="disabled")
 
     def _render_critical_info(self, data):
         model = review_investigation(data, self.packet_manager.records())
@@ -52,13 +81,42 @@ class CriticalInfoMixin:
         existing = self.critical_table.get_children()
         if existing:
             self.critical_table.delete(*existing)
-        self._critical_packet_ids.clear()
-        for index, card in enumerate(model["cards"]):
+        self._critical_cases.clear()
+        for index, case in enumerate(model["cards"]):
             iid = str(index)
-            self._critical_packet_ids[iid] = card["packet_id"]
-            self.critical_table.insert("", "end", iid=iid, values=(card["kind"], card["title"],
-                card["detail"], "#" + str(card["packet_id"]) if card["packet_id"] is not None else "—"))
+            self._critical_cases[iid] = case
+            self.critical_table.insert("", "end", iid=iid,
+                values=(case["title"], case["source"], case["count"], case["first_seen"], case["last_seen"]))
         self._critical_flows = model["flows"]
+        self._set_critical_details("Select a finding to inspect its trigger, evidence and next step." if model["cards"] else
+                                   "No review cases in the analyzed window. This does not establish that traffic is safe.")
+        self._draw_flow_map()
+
+    def _show_critical_case(self, event=None):
+        selected = self.critical_table.selection()
+        case = self._critical_cases.get(selected[0]) if selected else None
+        if case is None:
+            return
+        references = ", ".join("#" + str(pid) for pid in case["packet_ids"]) or "No retained packet link"
+        lines = [case["title"], "", "SOURCE", case["kind"], "", "WHY IT APPEARED",
+                 case["trigger"], "", "RULE OR MODEL CONTEXT", case["threshold"], "",
+                 "OBSERVED TRAFFIC", f"{case['source']} → {case['destination']}",
+                 f"Alerted packets: {case['count']} · {case['first_seen']} to {case['last_seen']}",
+                 "Evidence packet IDs: " + references]
+        if case["evidence_ids"]:
+            lines.append("Evidence IDs: " + ", ".join(case["evidence_ids"]))
+        if case["related_flows"]:
+            lines.extend(["", "RELATED CONVERSATIONS (observed traffic)"])
+            for flow in case["related_flows"]:
+                lines.append("{}:{} ↔ {}:{} · {} · {:,} packets · {:,} bytes".format(
+                    flow.get("source", "?"), flow.get("source_port", "?"),
+                    flow.get("destination", "?"), flow.get("destination_port", "?"),
+                    flow.get("protocol", "?"), flow.get("packet_count", 0), flow.get("total_bytes", 0)))
+        if case["observations"]:
+            lines.extend(["", "VISIBLE APPLICATION FACTS (not payload intent)", *case["observations"]])
+        lines.extend(["", "NEXT CHECK", case["guidance"], "", "LIMITATION",
+                      "A pattern or model output is a lead for review, not proof of an attack. Only retained traffic is analyzed."])
+        self._set_critical_details("\n".join(lines))
         self._draw_flow_map()
 
     def _draw_flow_map(self):
@@ -68,28 +126,33 @@ class CriticalInfoMixin:
         width = max(canvas.winfo_width(), 440)
         if not self._critical_flows:
             canvas.create_text(16, 30, anchor="w", fill="#A0A0A0",
-                               text="Conversations appear here after a PCAP is analyzed.")
+                               text="Conversations appear after a PCAP is analyzed.")
             return
+        selected = self.critical_table.selection()
+        case = self._critical_cases.get(selected[0]) if selected else None
         canvas.create_text(16, 17, anchor="w", fill="#A0A0A0",
-                           text="Top conversations by packet count · select a line to inspect the flow")
-        visible = self._critical_flows[:6]
-        for index, flow in enumerate(visible):
+                           text="Select a conversation to inspect packets and flow explanation")
+        related_ids = {str(pid) for pid in case["packet_ids"]} if case else set()
+        shown = sorted(self._critical_flows, key=lambda flow: not bool(related_ids.intersection(
+            str(item) for item in flow.get("packet_ids", ()))))[:6]
+        for index, flow in enumerate(shown):
             y = 46 + index * 30
             tag = f"map-{index}"
             self._map_flow_ids[tag] = flow
-            source = str(flow.get("source") or "?")[:24]
-            target = str(flow.get("destination") or "?")[:24]
-            canvas.create_text(16, y, anchor="w", fill="white", text=source, tags=(tag,))
-            canvas.create_line(width * .34, y, width * .59, y, fill="#56B6E9", width=2,
+            related = bool(related_ids.intersection(str(item) for item in flow.get("packet_ids", ())))
+            color = "#FBBF24" if related else "#56B6E9"
+            canvas.create_text(16, y, anchor="w", fill="white", text=str(flow.get("source") or "?")[:22], tags=(tag,))
+            canvas.create_line(width * .32, y, width * .57, y, fill=color, width=3 if related else 2,
                                arrow="last", tags=(tag,))
-            canvas.create_text(width * .60, y, anchor="w", fill="white", text=target, tags=(tag,))
+            canvas.create_text(width * .58, y, anchor="w", fill="white", text=str(flow.get("destination") or "?")[:22], tags=(tag,))
             canvas.create_text(width - 14, y, anchor="e", fill="#A0A0A0",
                                text=f"{flow.get('packet_count', 0)} · {flow.get('protocol', '?')}", tags=(tag,))
 
     def _open_critical_packet(self, event=None):
-        selection = self.critical_table.selection()
-        if selection:
-            self._jump_to_packet(self._critical_packet_ids.get(selection[0]))
+        selected = self.critical_table.selection()
+        case = self._critical_cases.get(selected[0]) if selected else None
+        if case and case["packet_id"] is not None:
+            self._jump_to_packet(case["packet_id"])
 
     def _open_map_flow(self, event):
         tags = self.flow_map.gettags("current")
@@ -97,7 +160,7 @@ class CriticalInfoMixin:
         if flow is None:
             return
         self.workspace.select(self.flows_view)
-        for iid, candidate in self.flow_records.items():
+        for iid, candidate in getattr(self, "flow_records", {}).items():
             if candidate is flow:
                 self.flow_table.selection_set(iid)
                 self.flow_table.see(iid)
