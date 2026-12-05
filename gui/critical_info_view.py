@@ -13,7 +13,7 @@ class CriticalInfoMixin:
         parent = self.critical_info_view
         header = tk.Frame(parent, bg=PANEL_BG)
         header.pack(fill="x", padx=14, pady=(12, 5))
-        tk.Label(header, text="Triage · Retained Traffic", bg=PANEL_BG, fg="white",
+        tk.Label(header, text="Triage · Imported Capture", bg=PANEL_BG, fg="white",
                  font=(FONT_FAMILY, SIZES["font_subtitle"], "bold")).pack(side="left")
         tk.Button(header, text="Reanalyze", command=self.analyze_retained_packets).pack(side="right")
         self.critical_show_context = tk.BooleanVar(value=False)
@@ -35,7 +35,7 @@ class CriticalInfoMixin:
         box = ttk.Frame(left)
         box.pack(fill="both", expand=True)
         columns = ("Priority", "Signal", "Observed source", "Hits", "First seen", "Last seen")
-        self.critical_table = ttk.Treeview(box, columns=columns, show="headings", height=9)
+        self.critical_table = ttk.Treeview(box, columns=columns, show="headings", height=4)
         for col, width in zip(columns, (95, 230, 160, 65, 150, 150)):
             self.critical_table.heading(col, text=col)
             self.critical_table.column(col, width=width, minwidth=60, anchor="w")
@@ -49,13 +49,14 @@ class CriticalInfoMixin:
         box.grid_columnconfigure(0, weight=1)
         self.critical_table.bind("<<TreeviewSelect>>", self._show_critical_case)
         self.critical_table.bind("<Double-1>", self._open_critical_packet)
+        self.critical_table.bind("<Return>", self._open_critical_packet)
 
         tk.Label(right, text="WHY WAS THIS FLAGGED?", bg=PANEL_BG, fg="white",
                  font=(FONT_FAMILY, SIZES["font_small"], "bold")).pack(anchor="w", padx=8, pady=(2, 5))
         details = ttk.Frame(right)
         details.pack(fill="both", expand=True, padx=6)
         self.critical_details = tk.Text(details, bg=TABLE_BG, fg="white", wrap="word", relief="flat",
-                                        padx=12, pady=10, state="disabled", height=10)
+                                        padx=12, pady=10, state="disabled", height=6)
         details_scroll = ttk.Scrollbar(details, orient="vertical", command=self.critical_details.yview)
         self.critical_details.configure(yscrollcommand=details_scroll.set)
         self.critical_details.pack(side="left", fill="both", expand=True)
@@ -64,15 +65,28 @@ class CriticalInfoMixin:
 
         tk.Label(parent, text="TRAFFIC CONTEXT · busiest conversations (not attack paths)",
                  bg=PANEL_BG, fg="white", font=(FONT_FAMILY, SIZES["font_small"], "bold")).pack(anchor="w", padx=16, pady=(10, 2))
-        self.flow_map = tk.Canvas(parent, height=230, bg=TABLE_BG, highlightthickness=0)
+        self.flow_map = tk.Canvas(parent, height=110, bg=TABLE_BG, highlightthickness=0)
         self.flow_map.pack(fill="x", padx=14, pady=(0, 12))
         self.flow_map.bind("<Configure>", lambda event: self._draw_flow_map())
         self.flow_map.bind("<Button-1>", self._open_map_flow)
+        parent.bind("<Configure>", self._size_critical_workspace)
         self._critical_cases = {}
         self._critical_model = {"cards": []}
         self._map_flow_ids = {}
         self._critical_flows = []
         self._set_critical_details("Select a finding to inspect its trigger, evidence and next step.")
+
+    def _size_critical_workspace(self, event):
+        roomy = event.height >= 550
+        map_height = 220 if roomy else 110
+        table_rows = 7 if roomy else 4
+        detail_rows = 10 if roomy else 6
+        if int(self.flow_map.cget("height")) != map_height:
+            self.flow_map.configure(height=map_height)
+        if int(self.critical_table.cget("height")) != table_rows:
+            self.critical_table.configure(height=table_rows)
+        if int(self.critical_details.cget("height")) != detail_rows:
+            self.critical_details.configure(height=detail_rows)
 
     def _set_critical_details(self, content):
         self.critical_details.configure(state="normal")
@@ -132,7 +146,7 @@ class CriticalInfoMixin:
         if case["observations"]:
             lines.extend(["", "VISIBLE APPLICATION FACTS (not payload intent)", *case["observations"]])
         lines.extend(["", "NEXT CHECK", case["guidance"], "", "LIMITATION",
-                      "A pattern or model output is a lead for review, not proof of an attack. Only retained traffic is analyzed."])
+                      "A pattern or model output is a lead for review, not proof of an attack. Capture-wide alerts can outlive the retained packet window; conversation details cover retained packets only."])
         self._set_critical_details("\n".join(lines))
         self._draw_flow_map()
 
@@ -150,9 +164,15 @@ class CriticalInfoMixin:
         canvas.create_text(16, 17, anchor="w", fill="#A0A0A0",
                            text="Select a conversation to inspect packets and flow explanation")
         related_ids = {str(pid) for pid in case["packet_ids"]} if case else set()
+        if case and not any(related_ids.intersection(str(item) for item in flow.get("packet_ids", ()))
+                            for flow in self._critical_flows):
+            canvas.create_text(16, 48, anchor="w", fill="#A0A0A0",
+                               text="No related conversation is in the retained window. Open the supporting packet for evidence.")
+            return
         shown = sorted(self._critical_flows, key=lambda flow: not bool(related_ids.intersection(
             str(item) for item in flow.get("packet_ids", ()))))[:6]
-        for index, flow in enumerate(shown):
+        max_rows = min(6, max(1, (canvas.winfo_height() - 46) // 30))
+        for index, flow in enumerate(shown[:max_rows]):
             y = 46 + index * 30
             tag = f"map-{index}"
             self._map_flow_ids[tag] = flow

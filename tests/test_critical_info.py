@@ -65,7 +65,7 @@ class CriticalInfoTests(unittest.TestCase):
         cases = review_investigation(report, [{"id": 3}], capture_review=capture.snapshot())
         self.assertIn("3 imported packets", cases["summary"])
         self.assertEqual("Review first", cases["cards"][0]["priority"])
-        self.assertEqual("Review first", cases["cards"][1]["priority"])
+        self.assertIn("correlated observations", cases["cards"][0]["priority_reason"])
         self.assertIsNone(cases["cards"][0]["packet_id"])
         self.assertEqual("Context", cases["cards"][-1]["priority"])
 
@@ -81,6 +81,61 @@ class CriticalInfoTests(unittest.TestCase):
                                     [], capture_review=capture.snapshot())["cards"][0]
         self.assertEqual("Investigate", case["priority"])
         self.assertEqual(1, case["packet_id"])
+
+    def test_modbus_write_is_an_investigation_lead(self):
+        capture = CaptureReview()
+        payload = SimpleNamespace(analyze_payload_findings=lambda packet: [{
+            "category": "industrial_control_write",
+            "message": "Modbus write request for single coil observed; device outcome requires response verification.",
+            "evidence": "function 5, transaction 3"}])
+        with patch.dict(sys.modules, {"core.decoder": payload}):
+            capture.observe({"id": 1, "src": "client", "dst": "controller", "packet": None,
+                             "length": 60, "heuristic_findings": []})
+        case = review_investigation({"packet_count": 1, "flows": [], "findings": []},
+                                    [{"id": 1}], capture_review=capture.snapshot())["cards"][0]
+        self.assertEqual("Investigate", case["priority"])
+        self.assertIn("response", case["priority_reason"])
+
+    def test_capture_review_group_cap_reports_omission_without_losing_count(self):
+        capture = CaptureReview(max_groups=2)
+        payload = SimpleNamespace(analyze_payload_findings=lambda packet: [])
+        with patch.dict(sys.modules, {"core.decoder": payload}):
+            for pid in range(1, 5):
+                capture.observe({"id": pid, "src": f"2001:db8::{pid}", "dst": "2001:db8::ff",
+                                 "packet": None, "length": 60,
+                                 "heuristic_findings": ["101 packets (high rate threshold: 100)."]})
+        snapshot = capture.snapshot()
+        self.assertEqual(4, snapshot["packet_count"])
+        self.assertEqual(2, len(snapshot["cases"]))
+        self.assertEqual(2, snapshot["omitted_groups"])
+
+    def test_missing_supporting_packet_is_not_presented_as_openable(self):
+        capture = CaptureReview()
+        payload = SimpleNamespace(analyze_payload_findings=lambda packet: [])
+        with patch.dict(sys.modules, {"core.decoder": payload}):
+            capture.observe({"id": 7, "src": "2001:db8::1", "dst": "2001:db8::2",
+                             "packet": None, "length": 60,
+                             "heuristic_findings": ["101 packets (high rate threshold: 100)."]})
+        case = review_investigation({"packet_count": 0, "flows": [], "findings": []},
+                                    [], capture_review=capture.snapshot())["cards"][0]
+        self.assertIsNone(case["packet_id"])
+        self.assertEqual([], case["packet_ids"])
+
+    def test_nonoverlapping_rule_bursts_are_not_correlated(self):
+        capture = CaptureReview()
+        payload = SimpleNamespace(analyze_payload_findings=lambda packet: [])
+        events = ((1, 0, "a contacted 12 distinct TCP destination ports."),
+                  (2, 50, "12 TCP SYN attempts from a."),
+                  (3, 100, "a contacted 12 distinct TCP destination ports."))
+        with patch.dict(sys.modules, {"core.decoder": payload}):
+            for pid, epoch, finding in events:
+                capture.observe({"id": pid, "src": "a", "dst": "b",
+                                 "packet": SimpleNamespace(time=epoch), "length": 60,
+                                 "heuristic_findings": [finding]})
+        cards = review_investigation({"packet_count": 0, "flows": [], "findings": []},
+                                     [], capture_review=capture.snapshot())["cards"]
+        self.assertEqual(2, len(cards))
+        self.assertTrue(all(card["priority"] == "Investigate" for card in cards))
 
 
 if __name__ == "__main__":

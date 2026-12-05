@@ -10,7 +10,7 @@ import re
 _RULES = (
     ("high_rate", "High packet rate", "Packet rate", r"high rate threshold: (\d+)",
      "Check whether the burst corresponds to normal application traffic or repeated attempts."),
-    ("port_diversity", "Many destination ports", "Distinct TCP ports", r"contacted (\d+) distinct TCP destination ports",
+    ("port_diversity", "Many destination ports", "Distinct TCP SYN target ports", r"(?:contacted|sent SYN attempts to) (\d+) distinct TCP destination ports",
      "Review destination ports, SYN responses, and whether connections completed."),
     ("syn_attempts", "Repeated TCP connection attempts", "TCP SYN attempts", r"(\d+) TCP SYN attempts",
      "Inspect SYN-ACK and RST responses before interpreting connection intent."),
@@ -92,7 +92,7 @@ class CaptureReview:
                                  message, message,
                                  "Payload pattern or protocol command; inspect the supporting packet.",
                                  "Check the full conversation and authorized activity before reaching a conclusion.",
-                                 sample=category in {"cleartext_credentials", "embedded_file"})
+                                 sample=category in {"cleartext_credentials", "embedded_file", "industrial_control_write"})
         return sampled
 
     def _add(self, key, record, title, trigger, context, guidance, sample=False):
@@ -108,6 +108,7 @@ class CaptureReview:
                     "destination": str(record.get("dst") or "Unknown"), "count": 0,
                     "packet_ids": [], "first_seen": _time(record), "last_seen": _time(record),
                     "first_epoch": _epoch(record), "last_epoch": _epoch(record),
+                    "windows": [],
                     "evidence_ids": [], "capture_wide": True,
                     "sample_id": record["id"] if sample else None}
             self.groups[key] = case
@@ -118,6 +119,18 @@ class CaptureReview:
         case["count"] += 1
         case["last_seen"] = _time(record)
         case["last_epoch"] = _epoch(record)
+        epoch = case["last_epoch"]
+        if epoch is not None:
+            windows = case["windows"]
+            nearby = next((index for index, (start, end) in enumerate(windows)
+                           if start - 10 <= epoch <= end + 10), None)
+            if nearby is None:
+                windows.append((epoch, epoch))
+                if len(windows) > 64:
+                    del windows[0]
+            else:
+                start, end = windows[nearby]
+                windows[nearby] = (min(start, epoch), max(end, epoch))
         case["packet_ids"].append(record["id"])
         if len(case["packet_ids"]) > 20:
             del case["packet_ids"][0]
@@ -208,10 +221,15 @@ def review_investigation(data, records=(), limit=100, capture_review=None):
         rule = case.get("rule") or (_rule(case["trigger"])[0] if case["kind"] == "Behavioral heuristic" else "")
         other_rule = "syn_attempts" if rule == "port_diversity" else "port_diversity"
         other = rules_by_source.get(case["source"], {}).get(other_rule)
-        overlapping = (other is not None and (case.get("first_epoch") is None
-            or other.get("first_epoch") is None or
-            (case["first_epoch"] <= other["last_epoch"] + 10 and
-             other["first_epoch"] <= case["last_epoch"] + 10)))
+        if other is not None and case.get("windows") and other.get("windows"):
+            overlapping = any(start <= other_end + 10 and other_start <= end + 10
+                              for start, end in case["windows"]
+                              for other_start, other_end in other["windows"])
+        else:
+            overlapping = (other is not None and (case.get("first_epoch") is None
+                or other.get("first_epoch") is None or
+                (case["first_epoch"] <= other["last_epoch"] + 10 and
+                 other["first_epoch"] <= case["last_epoch"] + 10)))
         if rule in {"port_diversity", "syn_attempts"} and overlapping:
             case["priority"] = "Review first"
             case["priority_reason"] = "Both distinct destination ports and repeated SYN attempts were observed from this source. Check connection responses."
@@ -224,12 +242,37 @@ def review_investigation(data, records=(), limit=100, capture_review=None):
                 case.get("rule") == "embedded_file" or "file signature" in case["trigger"]):
             case["priority"] = "Investigate"
             case["priority_reason"] = "An embedded file signature was observed; the file's safety and transfer outcome are unknown."
+        elif case["kind"] == "Decoder heuristic" and "industrial_control_write" in str(case.get("rule") or ""):
+            case["priority"] = "Investigate"
+            case["priority_reason"] = "A Modbus write request was observed. Verify the matching response and whether the operation was authorized."
         elif rule in {"syn_attempts", "port_diversity"} or case["kind"] == "ML prediction":
             case["priority"] = "Investigate"
             case["priority_reason"] = "One unconfirmed signal needs conversation context or independent corroboration."
         else:
             case["priority"] = "Context"
             case["priority_reason"] = "This observation alone does not justify a high-priority alert."
+    # The same SYN packets can satisfy both rules. Present one review case,
+    # with both observations named, rather than two apparent incidents.
+    merged = []
+    suppressed = set()
+    for source, rules in rules_by_source.items():
+        ports = rules.get("port_diversity")
+        syns = rules.get("syn_attempts")
+        if not ports or not syns or ports["priority"] != "Review first" or syns["priority"] != "Review first":
+            continue
+        combined = dict(ports)
+        combined["title"] = "Many SYN target ports and repeated attempts"
+        combined["trigger"] = ports["trigger"] + " " + syns["trigger"]
+        combined["threshold"] = ports["threshold"] + "; " + syns["threshold"]
+        combined["priority_reason"] = "Two rules evaluated the same source and overlapping interval; these are correlated observations, not independent confirmation."
+        combined["guidance"] = "Inspect SYN-ACK, RST and completed conversations, then verify whether the probing was authorized."
+        combined["count"] = max(ports["count"], syns["count"])
+        combined["packet_ids"] = list(dict.fromkeys(ports["packet_ids"] + syns["packet_ids"]))[-20:]
+        combined["packet_id"] = ports["packet_id"] or syns["packet_id"]
+        combined["evidence_ids"] = list(dict.fromkeys(ports["evidence_ids"] + syns["evidence_ids"]))[:10]
+        merged.append(combined)
+        suppressed.update((id(ports), id(syns)))
+    cards = [case for case in cards if id(case) not in suppressed] + merged
     cards.sort(key=lambda case: ({"Review first": 0, "Investigate": 1, "Context": 2}[case["priority"]],
                                  -case["count"], case["title"]))
     flows = sorted(data.get("flows", ()), key=lambda flow: (-flow.get("packet_count", 0), -flow.get("total_bytes", 0)))

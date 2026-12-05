@@ -46,4 +46,4 @@ class FTPDecoder(ProtocolDecoder):
             "Cleartext FTP USER command detected." if command == "USER"
             else "Cleartext FTP PASS (password) command detected."
         )
-        return [make_finding("cleartext_credentials", message, decoded["argument"], "FTP {} command".format(command))]
+        return [make_finding("cleartext_credentials", message, "command present", "FTP {} command".format(command))]

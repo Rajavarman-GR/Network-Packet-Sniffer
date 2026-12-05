@@ -92,6 +92,7 @@ def main():
             app.critical_table.selection_set(first_case)
             app._show_critical_case()
             assert 'PRIORITY' in app.critical_details.get('1.0', 'end')
+            assert app.critical_table.bind('<Return>')
             app.critical_show_context.set(True)
             app._populate_critical_queue()
             assert app.critical_table.get_children()

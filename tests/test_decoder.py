@@ -283,12 +283,26 @@ class PayloadAndSecurityTests(unittest.TestCase):
         self.assertFalse(view["present"])
         self.assertEqual("", view["hex"])
 
-    def test_basic_auth_is_structured_and_legacy_message_is_preserved(self):
+    def test_basic_auth_alert_omits_credentials(self):
         packet = _packet(b"GET / HTTP/1.1\r\nAuthorization: Basic dXNlcjpwYXNzd29yZA==\r\n\r\n")
-        self.assertTrue(any("user:password" in message for message in analyze_payload_security(packet)))
+        self.assertTrue(any("Basic Authorization" in message for message in analyze_payload_security(packet)))
         finding = next(item for item in analyze_payload_findings(packet) if item["category"] == "cleartext_credentials")
         self.assertTrue(finding["heuristic"])
         self.assertEqual("HTTP Authorization header", finding["source"])
+        self.assertNotIn("user:password", str(finding))
+        self.assertNotIn("dXNlcjpwYXNzd29yZA", str(finding))
+
+    def test_modbus_write_request_requires_valid_mbap_frame(self):
+        request = bytes.fromhex("00030000000601050077ff00")
+        packet = _packet(request, scapy.TCP(dport=502))
+        finding = next(item for item in analyze_payload_findings(packet)
+                       if item["category"] == "industrial_control_write")
+        self.assertIn("single coil", finding["message"])
+        self.assertIn("transaction 3", finding["evidence"])
+        self.assertFalse(any(item["category"] == "industrial_control_write"
+                             for item in analyze_payload_findings(_packet(request[:-1], scapy.TCP(dport=502)))))
+        self.assertFalse(any(item["category"] == "industrial_control_write"
+                             for item in analyze_payload_findings(_packet(request, scapy.TCP(sport=502, dport=45000)))))
 
     def test_file_signatures_pem_base64_and_password_indicators(self):
         cases = (

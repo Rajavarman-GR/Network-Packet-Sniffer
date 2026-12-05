@@ -184,6 +184,13 @@ class ParserAndConfigTests(unittest.TestCase):
         manager.clear()
         self.assertIsNone(manager.get(first["id"]))
 
+    def test_pinned_evidence_is_bounded_to_sixty_four_records(self):
+        manager = PacketManager(max_packets=1)
+        for index in range(65):
+            record, _ = manager.add(f"packet-{index}", {})
+            self.assertEqual(index < 64, manager.pin(record))
+        self.assertEqual(64, len(manager._pinned))
+
     def test_packet_manager_lookup_index_tracks_resize_clear_and_ids(self):
         manager = PacketManager(max_packets=3)
         first, _ = manager.add("one", {})

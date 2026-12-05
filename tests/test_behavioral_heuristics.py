@@ -4,6 +4,17 @@ from core.behavioral_heuristics import BehavioralHeuristics
 
 
 class BehavioralHeuristicsTests(unittest.TestCase):
+    def test_response_ephemeral_ports_do_not_trigger_destination_port_rule(self):
+        detector = BehavioralHeuristics(port_threshold=3, rate_threshold=100, syn_threshold=100)
+        for index in range(5):
+            result = detector.observe({"src": "server", "protocol": "TCP", "dport": 40000 + index},
+                                      timestamp=index, tcp_flags="SA")
+        self.assertEqual([], result)
+        for index in range(3):
+            result = detector.observe({"src": "client", "protocol": "TCP", "dport": 100 + index},
+                                      timestamp=index, tcp_flags="S")
+        self.assertTrue(any("distinct TCP destination ports" in item for item in result))
+
     def test_sequence_required_and_window_expires(self):
         detector = BehavioralHeuristics(window_seconds=5, rate_threshold=4,
                                         port_threshold=3, syn_threshold=3)
