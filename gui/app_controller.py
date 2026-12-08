@@ -16,7 +16,7 @@ from tkinter import ttk, filedialog, messagebox
 import scapy.all as scapy
 from ai.feature_extractor import extract_features
 from core.capture_diagnostics import describe_capture_error
-from core.critical_info import packet_assessment
+from core.critical_info import CaptureReview, packet_assessment
 from core.filter_engine import build_bpf_filter
 from core.interfaces import get_network_interfaces, resolve_scapy_interface
 from core.pcap import iter_pcap_batches
@@ -410,6 +410,9 @@ class AppControllerMixin:
             "risk_score": None,
             "model_version": None,
         }
+        if self.pcap_loading:
+            if self.capture_review.observe(record):
+                self.packet_manager.pin(record)
         if evicted is not None and self.packet_table.exists(str(evicted["id"])):
             self.packet_table.delete(str(evicted["id"]))
 
@@ -614,6 +617,7 @@ class AppControllerMixin:
         self.investigation_cancel_event = threading.Event()
         self.investigation_busy = False
         self.investigation_data = None
+        self.capture_review = CaptureReview()
         while not self.ai_queue.empty():
             try:
                 self.ai_queue.get_nowait()

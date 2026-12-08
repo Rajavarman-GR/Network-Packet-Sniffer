@@ -10,6 +10,12 @@ __pycache__/
 
 *.json
 
+# Local capture reviews and managed-workspace fixture/cache directories.
+exports/
+.cache/
+.desktop-validation-*/
+tests/.test-tmp/
+
 # Generated UNSW flow model binaries are local artifacts, not Git source files.
 ai/model/unsw_flow/**/*.joblib
 

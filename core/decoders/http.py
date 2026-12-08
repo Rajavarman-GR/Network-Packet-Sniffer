@@ -98,11 +98,6 @@ class HTTPDecoder(ProtocolDecoder):
         match = re.search(rb"(?im)^Authorization\s*:\s*Basic\s+([^\s\r\n]+)", payload[:65536])
         if not match:
             return []
-        import base64
-        token = match.group(1)
-        try:
-            credentials = base64.b64decode(token, validate=True).decode("utf-8", "replace")
-            message = "Cleartext HTTP Basic credentials: {}".format(credentials)
-        except (ValueError, base64.binascii.Error):
-            message = "Cleartext HTTP Basic Authorization header detected (could not decode)."
-        return [make_finding("cleartext_credentials", message, token.decode("ascii", "replace"), "HTTP Authorization header")]
+        return [make_finding("cleartext_credentials",
+            "HTTP Basic Authorization header observed; credential contents are omitted from the alert.",
+            "header present", "HTTP Authorization header")]

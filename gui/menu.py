@@ -20,6 +20,7 @@ class MenuMixin:
         file_menu.add_command(label="Open PCAP", command=self.open_pcap)
         file_menu.add_separator()
         file_menu.add_command(label="Export", command=self.export_packets)
+        file_menu.add_command(label="Settings", command=self.open_settings)
         file_menu.add_separator()
         file_menu.add_command(label="Exit", command=self.on_closing)
 

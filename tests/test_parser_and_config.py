@@ -174,6 +174,23 @@ class ParserAndConfigTests(unittest.TestCase):
         self.assertIsNone(manager.get(first["id"]))
         self.assertEqual(manager.get(second["id"])["packet"], "second")
 
+    def test_pinned_evidence_survives_eviction_without_expanding_retention(self):
+        manager = PacketManager(max_packets=1)
+        first, _ = manager.add("sample", {"protocol": "TCP"})
+        self.assertTrue(manager.pin(first))
+        manager.add("recent", {"protocol": "TCP"})
+        self.assertEqual(len(manager.records()), 1)
+        self.assertIs(manager.get(first["id"]), first)
+        manager.clear()
+        self.assertIsNone(manager.get(first["id"]))
+
+    def test_pinned_evidence_is_bounded_to_sixty_four_records(self):
+        manager = PacketManager(max_packets=1)
+        for index in range(65):
+            record, _ = manager.add(f"packet-{index}", {})
+            self.assertEqual(index < 64, manager.pin(record))
+        self.assertEqual(64, len(manager._pinned))
+
     def test_packet_manager_lookup_index_tracks_resize_clear_and_ids(self):
         manager = PacketManager(max_packets=3)
         first, _ = manager.add("one", {})

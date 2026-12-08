@@ -5,7 +5,6 @@ provides an independent plugin registry and stable functions used by the GUI.
 It never mutates packets, performs network I/O, or depends on Tkinter/AI code.
 """
 
-import base64
 import re
 
 import scapy.all as scapy
@@ -138,14 +137,9 @@ def analyze_payload_findings(packet):
 
     lowered = scanned.lower()
     if b"authorization: basic " in lowered:
-        start = lowered.index(b"authorization: basic ") + len(b"authorization: basic ")
-        token = scanned[start:start + 200].split(b"\r\n", 1)[0].split(None, 1)[0]
-        try:
-            credentials = base64.b64decode(token + b"=" * (-len(token) % 4), validate=True).decode("utf-8", "replace")
-            message = "Cleartext HTTP Basic credentials: {}".format(credentials)
-        except (ValueError, base64.binascii.Error):
-            message = "Cleartext HTTP Basic Authorization header detected (could not decode)."
-        findings.append(make_finding("cleartext_credentials", message, token.decode("ascii", "replace"), "HTTP Authorization header"))
+        findings.append(make_finding("cleartext_credentials",
+            "HTTP Basic Authorization header observed; credential contents are omitted from the alert.",
+            "header present", "HTTP Authorization header"))
 
     for command in (b"USER", b"PASS"):
         match = re.search(rb"(?im)(?:^|\r\n)" + command + rb"[ \t]+([^\r\n]*)", scanned)
@@ -156,8 +150,28 @@ def analyze_payload_findings(packet):
             )
             findings.append(make_finding(
                 "cleartext_credentials", message,
-                match.group(1).decode("iso-8859-1", "replace"), "FTP {} command".format(command.decode()),
+                "command present", "FTP {} command".format(command.decode()),
             ))
+
+    if packet.haslayer(scapy.TCP) and int(packet[scapy.TCP].dport) == 502 and len(scanned) >= 12:
+        declared = int.from_bytes(scanned[4:6], "big")
+        function = scanned[7]
+        if (scanned[2:4] == b"\x00\x00" and 6 + declared <= len(scanned)
+                and function in {5, 6, 15, 16}):
+            address = int.from_bytes(scanned[8:10], "big")
+            count = int.from_bytes(scanned[10:12], "big")
+            valid = (declared == 6 and function == 5 and count in {0, 0xFF00}) or (
+                declared == 6 and function == 6) or (
+                function in {15, 16} and declared >= 7 and len(scanned) >= 13
+                and count > 0 and scanned[12] == declared - 7
+                and scanned[12] == ((count + 7) // 8 if function == 15 else count * 2))
+            if valid:
+                action = {5: "single coil", 6: "single register",
+                          15: "multiple coils", 16: "multiple registers"}[function]
+                findings.append(make_finding("industrial_control_write",
+                    f"Modbus write request for {action} observed; device outcome requires response verification.",
+                    f"function {function}, address {address}, quantity {count}, transaction {int.from_bytes(scanned[:2], 'big')}",
+                    "Modbus TCP request"))
 
     if b"password" in lowered and b"http" not in lowered[:4]:
         findings.append(make_finding("cleartext_secret", "Payload contains the literal word 'password' in cleartext.", "password", "payload text"))

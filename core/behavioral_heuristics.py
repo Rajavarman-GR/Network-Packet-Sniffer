@@ -42,9 +42,11 @@ class BehavioralHeuristics:
         cutoff = now - self.window_seconds
         while events and events[0][0] < cutoff:
             self._remove_oldest(state)
-        port = metadata.get("dport") if metadata.get("protocol") == "TCP" else None
         flags = str(tcp_flags or "").upper()
         syn_only = "S" in flags and "A" not in flags and "R" not in flags
+        # Count attempted destination ports, not ephemeral client ports on
+        # response packets or ports used by established connections.
+        port = metadata.get("dport") if metadata.get("protocol") == "TCP" and syn_only else None
         if len(events) >= self.max_events:
             self._remove_oldest(state)
         events.append((now, port, syn_only, packet_id))
@@ -62,7 +64,7 @@ class BehavioralHeuristics:
             findings.append(f"Heuristic: {len(events)} packets from {source} in the last {self.window_seconds:g} seconds (high rate threshold: {self.rate_threshold}).{evidence}")
         distinct_ports = len(state["ports"])
         if distinct_ports >= self.port_threshold:
-            findings.append(f"Heuristic: {source} contacted {distinct_ports} distinct TCP destination ports in the last {self.window_seconds:g} seconds; inspect for scan-like behavior.{evidence}")
+            findings.append(f"Heuristic: {source} sent SYN attempts to {distinct_ports} distinct TCP destination ports in the last {self.window_seconds:g} seconds; inspect responses and authorization.{evidence}")
         syn_count = state["syn_count"]
         if syn_count >= self.syn_threshold:
             findings.append(f"Heuristic: {syn_count} TCP SYN attempts from {source} in the last {self.window_seconds:g} seconds; inspect responses before interpreting intent.{evidence}")
